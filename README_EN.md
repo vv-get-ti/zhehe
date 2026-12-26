@@ -1,6 +1,6 @@
 <h1 align="center">Zhehe · 折合</h1>
 
-<p align="center">A Chrome extension that shows the value in Chinese yuan beside foreign currency and USDT prices.</p>
+<p align="center">Zhehe is a Chrome extension that shows the value in Chinese yuan alongside foreign currency, USDT and USDC amounts.</p>
 
 <p align="center">
   <a href="#install">Install</a> ·
@@ -8,11 +8,11 @@
   <a href="README.md">简体中文</a>
 </p>
 
-![Toggle CNY labels and hover over a regional price. The USD subscription price and the 0.15 USDT service fee are converted separately.](docs/images/zhehe.gif)
+![Click the floating button to see yuan estimates next to HKD and USD prices on Apple’s stores and next to USDT, USDC, USD, EUR and GBP amounts on Crypto Bubbles.](docs/images/zhehe.gif)
 
-Hover over a price to see the amount in yuan, the exchange rate source and the time of the last update.
+Click the floating button on the right to turn on Zhehe. When you browse headphones on Apple’s Hong Kong store or phone cases on its US store, the original prices stay visible alongside their value in yuan.
 
-When buying a ChatGPT subscription through a payment platform, you can compare regional prices for the same plan in yuan. Zhehe converts the subscription price and the platform fee separately. Check the final amount at checkout.
+Zhehe can convert several currencies on the same page at once. The example shows USDT, USDC, USD, EUR and GBP amounts in yuan. Hover over an amount to check the rate, its source and when it was last updated.
 
 When shopping overseas, you can compare products in yuan and see how much each discount saves you.
 
