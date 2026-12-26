@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>折合</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<div id="loader" class="top-loader" aria-hidden="true"></div>
+<header>
+  <button type="button" id="back" class="icon" aria-label="返回" hidden><svg><path d="M15 5l-7 7 7 7"/></svg></button>
+  <img id="brandIcon" src="48.png" width="18" height="18" alt="">
+  <h1 id="title">折合</h1>
+  <span id="hostWrap" class="host-chip" hidden>
+    <span id="host"></span>
+    <span id="pageStatus" class="status-tag" hidden></span>
+  </span>
+  <button type="button" class="icon" id="settingsBtn" title="设置" aria-label="设置"><svg class="sm"><path d="M10 3h4l.6 2.2 1.7.9 2.3-.6 2 3.4-1.6 1.7v2.8l1.6 1.7-2 3.4-2.3-.6-1.7.9L14 21h-4l-.6-2.2-1.7-.9-2.3.6-2-3.4L5 13.4v-2.8L3.4 8.9l2-3.4 2.3.6 1.7-.9zM15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 1 1 6.8 0"/></svg></button>
+</header>
+<main>
+  <div id="main">
+    <section class="glass calc-card">
+      <div class="amount calc-bar">
+        <label id="unit">
+          <span id="code">USD</span>
+          <svg class="xs"><path d="M6 9l6 6 6-6"/></svg>
+          <select id="currency" aria-label="外币币种"></select>
+        </label>
+        <span class="bar-sep" aria-hidden="true"></span>
+        <input id="amount" inputmode="decimal" placeholder="金额" aria-label="外币金额" value="100" autocomplete="off" spellcheck="false" autofocus>
+        <span class="eq" aria-hidden="true">→</span>
+        <output id="sum" aria-live="polite">—</output>
+        <button type="button" id="copy" hidden class="copy-btn" title="复制人民币金额" aria-label="复制人民币金额">
+          <svg class="sm copy-ico"><path d="M9 9h10v11H9zM15 6V4H5v11h1"/></svg>
+          <svg class="sm check-ico"><path d="M5 13l4.2 4.2L19 7.5"/></svg>
+        </button>
+      </div>
+
+      <div class="quote">
+        <div class="quote-meta">
+          <span id="rate"></span>
+          <small id="source">正在读取汇率</small>
+          <a id="dailyCredit" href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer" hidden>Rates By Exchange Rate API</a>
+        </div>
+        <div class="quote-actions">
+          <label id="picker" hidden title="从当前页面识别的价格中选取">
+            <span id="pickerLabel">选价格</span>
+            <svg class="xs"><path d="M6 9l6 6 6-6"/></svg>
+            <select id="choices" aria-label="选择已识别的价格"><option>选择已识别的价格</option></select>
+          </label>
+          <button type="button" class="mini-btn" id="adjust" hidden>改汇率</button>
+          <button type="button" class="icon icon-xs" id="refresh" title="刷新汇率" aria-label="刷新汇率"><svg class="xs"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg></button>
+        </div>
+      </div>
+    </section>
+
+    <div id="warning" hidden role="status">
+      <svg class="xs warn-ico"><path d="M12 4L3 20h18zM12 10v4.5M12 17.5h.01"/></svg>
+      <span id="warningText"></span>
+      <button type="button" class="mini-btn warn-btn" id="retry">重试</button>
+    </div>
+
+    <section id="website" class="glass site-card" hidden>
+      <button type="button" id="active" class="switch-row" role="switch" aria-checked="false" title="开关价格换算 (Alt+Shift+Y)" disabled>
+        <span class="sw-label"><span class="live-dot" aria-hidden="true"></span>开启换算<kbd>Alt+Shift+Y</kbd></span>
+        <i aria-hidden="true"></i>
+      </button>
+      <button type="button" id="auto" class="switch-row" role="switch" aria-checked="false" title="下次打开此网站时自动开启，不影响当前页" disabled>
+        <span class="sw-label"><span class="auto-dot" aria-hidden="true"></span>本站自动开启</span>
+        <i aria-hidden="true"></i>
+      </button>
+      <button type="button" id="restore" class="restore-btn" hidden>
+        <svg class="xs"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5-9.5-6.5-9.5-6.5z"/><circle cx="12" cy="12" r="2.8"/></svg>
+        显示浮球
+      </button>
+    </section>
+
+    <small id="notice" role="status"></small>
+  </div>
+
+  <div id="prefs" hidden>
+    <div class="group">
+      <div class="group-head"><h2>显示设置</h2></div>
+      <section class="glass panel">
+        <label class="pref-row" for="hover">
+          <span class="row-title">显示方式</span>
+          <span class="select-wrap">
+            <select id="hover"><option value="auto">价格旁</option><option value="hover">悬停时</option></select>
+            <svg class="xs"><path d="M6 9l6 6 6-6"/></svg>
+          </span>
+        </label>
+        <label class="pref-row" for="dollar">
+          <span class="row-title">$ 默认按</span>
+          <span class="select-wrap">
+            <select id="dollar"></select>
+            <svg class="xs"><path d="M6 9l6 6 6-6"/></svg>
+          </span>
+        </label>
+        <label class="pref-row" for="side">
+          <span class="row-title">浮球位置</span>
+          <span class="select-wrap">
+            <select id="side"><option value="right">右侧</option><option value="left">左侧</option></select>
+            <svg class="xs"><path d="M6 9l6 6 6-6"/></svg>
+          </span>
+        </label>
+      </section>
+    </div>
+
+    <div class="group">
+      <div class="group-head">
+        <h2>自定义汇率</h2>
+        <span class="group-note">所有网站生效</span>
+      </div>
+      <section class="glass panel">
+        <button type="button" class="pref-row rate-row" data-code="USD">
+          <span class="coin-info">
+            <span class="coin-tag">USD</span>
+            <span class="row-title">美元</span>
+          </span>
+          <span class="rate-right">
+            <span class="rate-state">参考价</span>
+            <svg class="xs chev"><path d="M9 6l6 6-6 6"/></svg>
+          </span>
+        </button>
+        <button type="button" class="pref-row rate-row" data-code="USDT">
+          <span class="coin-info">
+            <span class="coin-tag">USDT</span>
+            <span class="row-title">泰达币</span>
+          </span>
+          <span class="rate-right">
+            <span class="rate-state">参考价</span>
+            <svg class="xs chev"><path d="M9 6l6 6-6 6"/></svg>
+          </span>
+        </button>
+      </section>
+    </div>
+
+    <div class="group">
+      <div class="group-head"><h2>自动开启的网站</h2></div>
+      <section class="glass panel"><div id="sites"></div></section>
+    </div>
+
+    <small class="prefs-foot">每分钟尝试更新 · 日价来自 <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">ExchangeRate-API</a></small>
+  </div>
+
+  <form id="edit" hidden aria-labelledby="rateTitle">
+    <div class="glass edit-box">
+      <div class="edit-head">
+        <h2 id="rateTitle"></h2>
+      </div>
+      <div id="refInfo" class="ref-info"></div>
+      <label class="amount edit-field" for="customRate">
+        <span id="base"></span>
+        <input id="customRate" aria-label="人民币单价" aria-describedby="scope" inputmode="decimal" autocomplete="off" spellcheck="false">
+      </label>
+      <small id="scope"></small>
+    </div>
+    <footer>
+      <button type="button" id="revert" class="link">恢复参考</button>
+      <button type="button" id="cancel" class="btn-secondary">取消</button>
+      <button type="submit" id="apply" class="btn-primary">保存</button>
+    </footer>
+  </form>
+</main>
+<div id="feedback" role="status" aria-live="polite" hidden></div>
+<script src="core.js"></script><script src="popup.js"></script>
+</body></html>

@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>折合 · 报价测试</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f9;color:#172d34;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:960px;padding:25px 35px;margin:auto}h1{font-size:24px;margin:0}p{color:#647580;margin:2px 0 16px}
+section{background:white;border:1px solid #e0e7eb;border-radius:14px;margin:12px 0;padding:16px 24px}
+h2{font-size:14px;color:#5c6e78;margin:0 0 10px;font-weight:500}
+button,.offer{background:white;border:1px solid #dde5e9;text-align:left;border-radius:10px;padding:12px 16px;color:inherit;font:inherit;cursor:pointer;min-width:0}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+b{display:block;font-size:16px;margin-bottom:5px}small{display:block;color:#73848e;margin-top:6px}
+aside{color:#0e7862;float:right}#buy{width:100%}#money{font-size:21px;font-weight:650}
+</style><main><aside>本地测试页 · 非真实订单</aside><h1>人民币对照</h1><p>五个页面的脱敏计价样例</p>
+<section><h2>商户工作台　/　同一报价的本币和美元价</h2>
+<div class="row"><button id="dual"><b>Pro 100</b><span>86365.00 CLP · $84.94</span><small>智利</small></button>
+<button><b>Plus</b><span>982.14 PHP · $15.29</span><small>菲律宾</small></button>
+<button><b>升级</b><span>696.80 SEK · $66.23</span><small>瑞典</small></button></div></section>
+<section><h2>商户工作台　/　地区报价</h2><div class="row">
+<button id="buy"><b>智利</b><span id="value">84.94</span> <span>USD</span></button>
+<button><b>瑞典</b><span>85.17 USD</span></button>
+<button><b>埃及</b><span>87.89 USD</span></button></div></section>
+<section><h2>独立收费</h2><div class="row">
+<div class="offer"><b>地区参考价</b><span id="money">$85.46</span></div>
+<div class="offer"><b>平台服务费</b><span>0.15 USDT</span></div>
+<div class="offer"><b>法国</b>暂无报价</div></div></section>
+<section><h2>直接开通</h2><div class="row">
+<button><b>Pro 5x</b><span>≈ MXN 1,700.00</span></button><button><b>服务费</b><span>$0.15</span></button>
+<button><b>参考价</b><span>$87.97</span></button></div></section>
+<section><h2>金额与门槛</h2>
+<div class="row"><div class="offer"><b>开卡金额</b>$5.00</div><div class="offer"><b>小额规则</b>40U以下手续费0.6</div><div class="offer"><b>余额</b><strong id="balance"></strong></div></div></section>
+<div id="extra" hidden>USD 200</div><div contenteditable="true">$300</div><textarea>55 USD</textarea><code>$250</code></main>
+<script>
+document.querySelector('#balance').append('0.00',' USDT');
+document.querySelector('#buy').onclick=()=>document.querySelector('#value').textContent='96.70';
+</script></html>

@@ -1,0 +1,59 @@
+const assert=require('node:assert/strict');
+require('../extension/core.js');
+const {scan,total,quote,yuan}=CnyCore;
+const fixtures=[
+  ['1 920 USDT','USDT:1920'],['USDT 1 920','USDT:1920'],['$1 920','USD:1920'],
+  ['1 920 KZT','KZT:1920'],['1 920 000.50 PHP','PHP:1920000.5'],
+  ['1\u2009920 USD','USD:1920'],['1\u00a0920 USD','USD:1920'],['1\u202f920 USDT','USDT:1920'],
+  ['Pro 100 920 USDT','USDT:920'],['Pro 100 3.85 USDT','USDT:3.85'],
+  ['20 USD 19.80 USDT','USD:20 USDT:19.8'],
+  ['1 920,50 USDT','USDT:1920.5'],['1,920.50 USD','USD:1920.5'],
+  ['USD 20 USDT 3.85','USD:20 USDT:3.85'],
+  ['E£ 192.98 US$ 3.58050441','EGP:192.98 USD:3.58050441'],
+  ['Rp 67,567.57','IDR:67567.57'],['RP 345',''],
+  ['15.20 瑞典克朗 / 10 埃及镑','SEK:15.2 EGP:10'],
+  ['192.98 EGP ≈ $3.59','EGP:192.98 USD:3.59'],
+  ['192.98 EGP · $3.59','EGP:192.98 USD:3.59'],
+  ['Pro 100 86365.00 CLP · $84.94','CLP:86365 USD:84.94'],
+  ['85.17 USD','USD:85.17'],['余额 0.00 USDT','USDT:0'],
+  ['40U以下小额手续费0.6','USDT:40'],['¥50 ￥60 50人民币 20 CNY',''],
+  ['Plus 5x Pro 100 2026/12/24 0.15% 100 points',''],
+  ['≈ MXN 1,700.00 服务费 $0.15','MXN:1700 USD:0.15'],
+  ['0.15 USDT','USDT:0.15'],['HK$59.00','HKD:59'],['₱50','PHP:50'],
+  ['1.250,45 €','EUR:1250.45'],['-12.50 美元','USD:-12.5'],['US$19.99/月','USD:19.99'],
+  ['USD 12.50% 40GB try 100 abc100USD 10USDxyz',''],
+  ['U盘 128GB 空间 4u 4U盘',''],['$5.00 时低于 $0.30','USD:5 USD:0.3'],
+  ['低于 0.30 USDT 或 5.00 USDC','USDT:0.3 USDC:5'],
+  ['£1,250.55','GBP:1250.55'],['10万日元 1万 USD',''],
+  ['€1.50 $5.00','EUR:1.5 USD:5'],
+  ['¥100 USD 20','USD:20'],['$20 CAD','CAD:20'],['0.15 USDT 余额','USDT:0.15']
+];
+for(const [text,expected] of fixtures)assert.equal(scan(text).map(t=>t.code+':'+t.amount).join(' '),expected,text);
+for(const [text] of fixtures) for(const hit of scan(text))assert.equal(text.slice(hit.start,hit.end),hit.raw);
+assert.equal(scan('Pro 100 920 USDT')[0].raw,'920 USDT');
+const s='86365.00 CLP · $84.94';
+assert.deepEqual(scan(s).map(t=>s.slice(t.start,t.end)),['86365.00 CLP','$84.94']);
+assert.equal(yuan(0),'¥0.00');
+assert.equal(yuan(0.0038),'< ¥0.01');
+const {convert}=CnyCore;
+assert.equal(convert('12.24',6.6785).text,'¥81.74');
+assert.equal(convert('1.005',1).copy,'1.01');
+assert.equal(convert('-1.005',1).copy,'-1.01');
+assert.equal(convert('999999999999.994999999999999999',1).copy,'999999999999.99');
+assert.equal(convert('1',1e-8).copy,'');
+assert.equal(convert('1000000000000',1),null);
+assert.equal(convert('0.0000000000000000001',1),null);
+assert.equal(scan('0.000000000000000001 USDT')[0].decimal,'0.000000000000000001');
+assert.deepEqual(scan('0.0000000000000000001 USDT'),[]);
+assert.equal(convert('0.000000000000000001',7).text,'< ¥0.01');
+assert.equal(quote('USD',{USD:{time:Date.now(),rate:7,failed:true}}).stale,true);
+assert.equal(quote('USD',{USD:{time:Date.now(),rate:0}}),null);
+assert.equal(scan('$45','CAD')[0].code,'CAD');
+const config={manual:{USD:7,USDT:7.2}};
+const a=[{amount:85.46,code:'USD'},{amount:.15,code:'USDT'}];
+assert.equal(yuan(total(a,2,{},config)),'¥611.26');
+assert.equal(total(a,2,{},{}),null);
+assert.equal(total(a,-5,{},config),null);
+assert.equal(quote('USD',{USD:{rate:7,time:Date.now()-86400001}}),null);
+assert.equal(quote('USD',{USD:{rate:7,time:Date.now()-610000}}).stale,true);
+console.log(fixtures.length+' parsing cases + quote, total and cache checks passed');

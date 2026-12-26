@@ -1,0 +1,26 @@
+name: 网页价格识别或换算问题
+description: 漏标、误识别、价格显示不全或汇率异常
+body:
+  - type: markdown
+    attributes:
+      value: 这里的内容会公开。请用模拟数字复现，勿提供订单、账号、CDK、支付地址、密钥或完整私有网址。
+  - type: input
+    id: version
+    attributes:
+      label: 折合版本、浏览器版本与系统
+    validations:
+      required: true
+  - type: textarea
+    id: price
+    attributes:
+      label: 页面原文和复现步骤
+      description: 保留空格、标点与换行。可用模拟金额和脱敏的 HTML 片段。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期结果与实际结果
+      description: 请注明使用参考价或自定义汇率，以及显示方式、页面缩放和是否滚动。
+    validations:
+      required: true
