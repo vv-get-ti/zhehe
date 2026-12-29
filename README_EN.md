@@ -1,6 +1,6 @@
 <h1 align="center">Zhehe · 折合</h1>
 
-<p align="center">Zhehe is a Chrome extension that shows the value in Chinese yuan alongside foreign currency, USDT and USDC amounts.</p>
+<p align="center">Zhehe is a Chrome extension that shows converted amounts next to original prices. The default currency is Chinese yuan.</p>
 
 <p align="center">
   <a href="#install">Install</a> ·
@@ -40,13 +40,15 @@ Zhehe lets you set separate rates for USD and USDT based on what you paid for ea
 
 Use desktop Chrome 114 or later. The extension interface is in Simplified Chinese.
 
-1. Download [zhehe-1.3.0.zip](https://github.com/vv-get-ti/zhehe/releases/download/v1.3.0/zhehe-1.3.0.zip) and extract it to a folder you plan to keep. If you have the source code, use the [extension](extension/) folder directly.
+Zhehe converts prices to CNY by default. Click the currency beside **网页换算** to switch to JPY, USD or another currency. You can select a currency and enter an amount on either calculator row.
+
+1. Download [zhehe-1.4.2.zip](https://github.com/vv-get-ti/zhehe/releases/download/v1.4.2/zhehe-1.4.2.zip) and extract it to a folder you plan to keep. If you have the source code, use the [extension](extension/) folder directly.
 2. Open `chrome://extensions` and turn on **Developer mode** in the upper right.
 3. Click **Load unpacked** and select the folder that directly contains `manifest.json`.
 
-Open a page with foreign prices and press `Alt+Shift+Y` to enable conversion. Use the floating icon at the edge of the page or press the shortcut again to toggle CNY labels.
+Open a page with foreign prices and press `Alt+Shift+Y` to enable conversion. Use the floating icon at the edge of the page or press the shortcut again to toggle price labels.
 
-To convert a single amount, click **折合** in the Chrome toolbar, choose a currency and enter the amount.
+If you already have Zhehe installed, follow the [update instructions](GUIDE_EN.md#update-the-extension) to keep your settings.
 
 <p align="center">
   <a href="GUIDE_EN.md">User guide</a> ·
@@ -56,7 +58,7 @@ To convert a single amount, click **折合** in the Chrome toolbar, choose a cur
 
 ## Privacy and permissions
 
-Zhehe detects prices and converts amounts locally. It does not send your page URL, page content, prices or custom rates to exchange rate providers. It requests ongoing access to a site only when you enable **本站自动开启** (automatic conversion for this site).
+Zhehe detects prices and converts amounts locally. It does not send your page URL, page content, prices or custom rates to exchange rate providers. It requests ongoing access to a site only when you enable **本站自动启用** (automatic conversion for this site).
 
 <p align="center">
   <a href="PRIVACY.md">Privacy (Chinese)</a> ·

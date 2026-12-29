@@ -10,7 +10,7 @@
 <div id="loader" class="top-loader" aria-hidden="true"></div>
 <header>
   <button type="button" id="back" class="icon" aria-label="返回" hidden><svg><path d="M15 5l-7 7 7 7"/></svg></button>
-  <img id="brandIcon" src="48.png" width="18" height="18" alt="">
+  <img id="brandIcon" src="48.png" width="20" height="20" alt="">
   <h1 id="title">折合</h1>
   <span id="hostWrap" class="host-chip" hidden>
     <span id="host"></span>
@@ -20,65 +20,91 @@
 </header>
 <main>
   <div id="main">
-    <section class="glass calc-card">
-      <div class="amount calc-bar">
-        <label id="unit">
-          <span id="code">USD</span>
-          <svg class="xs"><path d="M6 9l6 6 6-6"/></svg>
-          <select id="currency" aria-label="外币币种"></select>
-        </label>
-        <span class="bar-sep" aria-hidden="true"></span>
-        <input id="amount" inputmode="decimal" placeholder="金额" aria-label="外币金额" value="100" autocomplete="off" spellcheck="false" autofocus>
-        <span class="eq" aria-hidden="true">→</span>
-        <output id="sum" aria-live="polite">—</output>
-        <button type="button" id="copy" hidden class="copy-btn" title="复制人民币金额" aria-label="复制人民币金额">
-          <svg class="sm copy-ico"><path d="M9 9h10v11H9zM15 6V4H5v11h1"/></svg>
-          <svg class="sm check-ico"><path d="M5 13l4.2 4.2L19 7.5"/></svg>
-        </button>
-      </div>
-
-      <div class="quote">
-        <div class="quote-meta">
-          <span id="rate"></span>
-          <small id="source">正在读取汇率</small>
-          <a id="dailyCredit" href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer" hidden>Rates By Exchange Rate API</a>
-        </div>
-        <div class="quote-actions">
-          <label id="picker" hidden title="从当前页面识别的价格中选取">
-            <span id="pickerLabel">选价格</span>
-            <svg class="xs"><path d="M6 9l6 6 6-6"/></svg>
-            <select id="choices" aria-label="选择已识别的价格"><option>选择已识别的价格</option></select>
-          </label>
-          <button type="button" class="mini-btn" id="adjust" hidden>改汇率</button>
-          <button type="button" class="icon icon-xs" id="refresh" title="刷新汇率" aria-label="刷新汇率"><svg class="xs"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg></button>
-        </div>
-      </div>
-    </section>
-
-    <div id="warning" hidden role="status">
-      <svg class="xs warn-ico"><path d="M12 4L3 20h18zM12 10v4.5M12 17.5h.01"/></svg>
-      <span id="warningText"></span>
-      <button type="button" class="mini-btn warn-btn" id="retry">重试</button>
-    </div>
-
     <section id="website" class="glass site-card" hidden>
-      <button type="button" id="active" class="switch-row" role="switch" aria-checked="false" title="开关价格换算 (Alt+Shift+Y)" disabled>
-        <span class="sw-label"><span class="live-dot" aria-hidden="true"></span>开启换算<kbd>Alt+Shift+Y</kbd></span>
-        <i aria-hidden="true"></i>
-      </button>
-      <button type="button" id="auto" class="switch-row" role="switch" aria-checked="false" title="下次打开此网站时自动开启，不影响当前页" disabled>
-        <span class="sw-label"><span class="auto-dot" aria-hidden="true"></span>本站自动开启</span>
-        <i aria-hidden="true"></i>
+      <div class="page-row">
+        <label for="active">网页换算</label>
+        <button id="target" type="button" aria-expanded="false" aria-controls="currencies" title="网页目标币种，所有网站生效">
+          <b id="targetCode">CNY</b><span id="targetName">人民币</span>
+          <svg class="xs"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <button type="button" id="active" role="switch" aria-checked="false" aria-label="网页换算" title="开关本页换算 (Alt+Shift+Y)" disabled><i aria-hidden="true"></i></button>
+      </div>
+      <button type="button" id="auto" class="switch-row" role="switch" aria-checked="false" title="下次打开此网站时自动启用，不影响当前页" disabled>
+        <span>本站自动启用</span><i aria-hidden="true"></i>
       </button>
       <button type="button" id="restore" class="restore-btn" hidden>
         <svg class="xs"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5-9.5-6.5-9.5-6.5z"/><circle cx="12" cy="12" r="2.8"/></svg>
         显示浮球
       </button>
     </section>
+    <section class="glass calc-card" aria-label="双向计算器">
+      <div class="calc-bar">
+      <div class="money-row active-side">
+        <button type="button" class="currency" id="currency" aria-expanded="false" aria-controls="currencies">
+          <span><strong id="code">USD</strong><small id="fromName">美元</small></span>
+          <svg class="xs"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <input id="amount" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0" value="100" aria-label="上方金额">
 
+      </div>
+        <div class="quote">
+          <span id="rate"></span>
+          <button type="button" class="icon" id="swap" title="互换上下币种" aria-label="互换上下币种"><svg><path d="M7 4v16M7 4l-3 3M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3"/></svg></button>
+          <button type="button" id="adjust" aria-controls="edit" aria-expanded="false" class="mini-btn"><svg class="xs"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/></svg>改汇率</button>
+        </div>
+      <div class="money-row">
+        <button type="button" class="currency" id="toCurrency" aria-expanded="false" aria-controls="currencies">
+          <span><strong id="toCode">CNY</strong><small id="toName">人民币</small></span>
+          <svg class="xs"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <input id="sum" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0" aria-label="下方金额">
+        <button type="button" id="copy" hidden class="copy-btn" title="复制换算结果" aria-label="复制换算结果">
+          <svg class="sm copy-ico"><path d="M9 9h10v11H9zM15 6V4H5v11h1"/></svg>
+          <svg class="sm check-ico"><path d="M5 13l4.2 4.2L19 7.5"/></svg>
+        </button>
+      </div>
+      </div>
+      <div class="meta">
+        <span id="source"></span>
+        <button id="picker" type="button" hidden aria-controls="prices" aria-expanded="false" title="选取网页上的价格">
+          <span id="pickerLabel">选价格</span><b id="priceCount"></b>
+          <svg class="xs"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+          <button type="button" class="icon icon-xs" id="refresh" title="刷新汇率" aria-label="刷新汇率"><svg class="xs"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg></button>
+      </div>
+      <a id="dailyCredit" href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer" hidden>Rates By Exchange Rate API</a>
+      <div id="inlineTools">
+        <section id="currencies" class="inline-tool" aria-label="选择币种" hidden>
+          <div class="tool-head">
+            <label class="search"><svg><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+              <input id="search" type="search" placeholder="搜索币种、代码或符号" aria-label="搜索币种" autocomplete="off" spellcheck="false" role="combobox" aria-controls="coins" aria-expanded="true" aria-autocomplete="list">
+            </label>
+            <button id="closePick" type="button" aria-label="收起选币" class="icon"><svg><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+          </div>
+          <div id="pins" aria-label="常用币种"></div>
+          <div id="coins" role="listbox" aria-label="币种列表"></div>
+          <p id="noCoins" hidden>没有找到匹配的币种</p>
+        </section>
+        <section id="prices" class="inline-tool" hidden aria-label="选择已识别的价格">
+          <div class="tool-head"><span>网页原价</span><span id="priceTarget"></span></div>
+          <div id="choices"></div>
+        </section>
+      </div>
+      <span id="spoken" class="sr-only" role="status"></span>
+    </section>
+    <div id="warning" hidden role="status">
+      <svg class="xs warn-ico"><path d="M12 4L3 20h18zM12 10v4.5M12 17.5h.01"/></svg>
+      <span id="warningText"></span>
+      <button type="button" class="mini-btn warn-btn" id="retry">重试</button>
+    </div>
+
+    <div id="update" hidden>
+      <small id="versionNote"></small>
+      <button type="button" id="reloadExtension" class="btn-primary">重新加载折合</button>
+    </div>
+    <small id="oldPage" role="status" hidden>此页仍在使用旧版识别。保存表单后请刷新网页。</small>
     <small id="notice" role="status"></small>
   </div>
-
   <div id="prefs" hidden>
     <div class="group">
       <div class="group-head"><h2>显示设置</h2></div>
@@ -133,6 +159,7 @@
             <svg class="xs chev"><path d="M9 6l6 6-6 6"/></svg>
           </span>
         </button>
+        <div id="customList"></div>
       </section>
     </div>
 

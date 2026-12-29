@@ -1,6 +1,6 @@
 <h1 align="center">折合 · Zhehe</h1>
 
-<p align="center">折合是一款 Chrome 扩展，可在网页上的外币、USDT 和 USDC 金额旁自动显示人民币参考价。</p>
+<p align="center">折合是一款 Chrome 扩展，可在网页原价旁显示换算结果，默认对照人民币。</p>
 
 <p align="center">
   <a href="#安装">安装</a> ·
@@ -40,13 +40,15 @@
 
 适用于桌面版 Chrome 114 及以上版本。
 
-1. 下载 [zhehe-1.3.0.zip](https://github.com/vv-get-ti/zhehe/releases/download/v1.3.0/zhehe-1.3.0.zip)，解压到长期保留的文件夹。如果已下载仓库源码，可直接使用 [extension](extension/) 文件夹。
+默认折合成人民币。点「网页换算」旁的币种可以换成日元、美元等其他货币。计算器上下两行都能选币和输入金额。
+
+1. 下载 [zhehe-1.4.2.zip](https://github.com/vv-get-ti/zhehe/releases/download/v1.4.2/zhehe-1.4.2.zip)，解压到长期保留的文件夹。如果已下载仓库源码，可直接使用 [extension](extension/) 文件夹。
 2. 在 Chrome 地址栏输入 `chrome://extensions`，开启右上角的「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的文件夹。
 
 打开有外币标价的网页，按 `Alt+Shift+Y` 开启换算。之后可点击页面边缘的浮球或使用同一快捷键开关换算。
 
-如需单独换算一笔金额，点击 Chrome 工具栏中的「折合」，选择币种并输入金额即可。
+已安装旧版的用户可按[更新扩展](GUIDE.md#更新扩展)操作，保留原有设置。
 
 <p align="center">
   <a href="GUIDE.md">使用指南</a> ·
@@ -56,7 +58,7 @@
 
 ## 隐私和权限
 
-价格识别和金额换算均在本机完成。查询汇率时，折合不会将你访问的网址、网页内容、商品价格或买入价发送给汇率服务商。只有启用「本站自动开启」时，折合才会申请该网站的持续访问权限。
+价格识别和金额换算均在本机完成。查询汇率时，折合不会将你访问的网址、网页内容、商品价格或自定义汇率发送给汇率服务商。只有打开「本站自动启用」时，折合才会申请该网站的持续访问权限。
 
 <p align="center">
   <a href="PRIVACY.md">隐私说明</a> ·

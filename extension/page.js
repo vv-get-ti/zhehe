@@ -1,6 +1,6 @@
 (() => {
   if(globalThis.__zhehe){globalThis.__zhehe(true);return}
-  const {scan,quote,convert,currencyName,unitRate}=CnyCore;
+  const {scan,quote,pairQuote,exchange,targetFor,currencyName,unitRate}=CnyCore;
   const host=document.createElement('div');
   host.style.cssText='all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483646!important;contain:strict!important';
   const shadow=host.attachShadow({mode:'closed'});
@@ -22,7 +22,8 @@
   function flexPrice(a,b){
     if(a.parts.length!==1||b.parts.length!==1||a.text.length+b.text.length>80)return;
     const left=a.text.trim(),right=b.text.trim();
-    if(!/^[-+−]?[\d.,]+$/.test(left)&&!/^[-+−]?[\d.,]+$/.test(right))return;
+    const splitYen=/^[¥￥]/.test(right)&&/^(?:[a-z]{2,6}\s*→\s*)?(JPY|CNY|RMB|人民币|日元|日圆)$/i.exec(left);
+    if(!splitYen&&!/^[-+−]?[\d.,]+$/.test(left)&&!/^[-+−]?[\d.,]+$/.test(right))return;
     const x=a.parts[0].node,y=b.parts[0].node;
     const first=x.parentElement,last=y.parentElement;
     const row=first===last.parentElement?first:last===first.parentElement?last:
@@ -33,11 +34,22 @@
     if(children.some(n=>n.nodeType===1&&(!n.matches('span,strong,b,small,em,i')||n.childElementCount||n.matches('[role],[tabindex]'))))return;
     const style=getComputedStyle(row);
     if(!['flex','inline-flex'].includes(style.display)||style.flexDirection!=='row')return;
-    const text=left+' '+right;
-    const [price]=scan(text,settings.dollar||'USD');
+    const text=(splitYen?splitYen[1]:left)+' '+right;
+    const [price]=scan(text,settings.dollar||'USD',targetFor(settings));
     if(!price||price.raw!==text)return;
     const range=new Range();
     range.setStart(x,a.text.length-a.text.trimStart().length);
+    if(splitYen){
+      // An explicit currency label can sit across the row from its price.
+      // Recheck the gap and the label's visibility at paint time.
+      range.setEnd(x,a.text.trimEnd().length);
+      const amount=new Range();
+      amount.setStart(y,b.text.length-b.text.trimStart().length);
+      amount.setEnd(y,b.text.trimEnd().length);
+      const joined=left===splitYen[1]?range.cloneRange():null;
+      joined?.setEnd(y,b.text.trimEnd().length);
+      return {...price,range:amount,owner:last,flexRow:row,labelRange:range,labelOwner:first,joined};
+    }
     range.setEnd(y,b.text.trimEnd().length);
     return {...price,range,owner:first,flexRow:row,second:last};
   }
@@ -70,7 +82,7 @@
     }
     for(const g of groups){
       if(!/\d/.test(g.text)||g.text.length>12000)continue;
-      const prices=scan(g.text,settings.dollar||'USD');
+      const prices=scan(g.text,settings.dollar||'USD',targetFor(settings));
       for(const a of prices){
         const first=g.parts.find(t=>t.at+t.node.length>a.start),end=g.parts.find(t=>t.at+t.node.length>=a.end);
         if(!first||!end)continue;
@@ -152,10 +164,10 @@
     return t.owner;
   }
   function amountLabel(t){
-    const value=convert(t.decimal,t.q.rate);
+    const value=exchange(t.decimal,t.q);
     return (value.copy?'≈ ':'')+value.text;
   }
-  const labelFor=t=>amountLabel(t)+(t.q.stale?' 旧':t.q.daily?' 日':t.q.time?'':' *');
+  const labelFor=t=>amountLabel(t)+(t.q.stale?' 旧':t.q.daily?' 日':'')+(t.q.custom?' *':'');
   function safeSlot(t,b,ink,occupied,area=t.area){
     const box=area.getBoundingClientRect();
     if(b.left<2||b.top<0||b.right>document.documentElement.clientWidth-2||b.bottom>innerHeight)return false;
@@ -202,6 +214,49 @@
     }
     return false;
   }
+  // Repeated label/value rows need a shared column. Keep the site's layout
+  // intact and fall back to hover for the group if even one row has no room.
+  function placeColumns(targets,occupied,mark){
+    const groups=new Map();
+    for(const t of targets){
+      for(let row=t.flexRow||t.owner;row&&row!==document.body;row=row.parentElement){
+        const box=row.getBoundingClientRect();
+        if(box.height>72)break;
+        if(row.childElementCount>=2&&box.right-t.r.right<32&&t.r.left-box.left>60&&
+           row.firstElementChild.getBoundingClientRect().right<t.r.left-4){
+          const parent=row.parentElement;
+          if(!groups.has(parent))groups.set(parent,[]);
+          groups.get(parent).push({t,row,box});
+          break;
+        }
+        if(row===t.area)break;
+      }
+    }
+    for(const rows of groups.values()){
+      const first=rows[0];
+      if(rows.length<2||rows.some(({t,box},i)=>!t.q||Math.abs(t.r.right-first.t.r.right)>5||
+         (i&&box.top<rows[i-1].box.bottom-1)))continue;
+      const edge=Math.min(...rows.map(({t})=>t.r.left))-9;
+      for(const {t} of rows)t.column=true;
+      for(let size=Math.min(14,...rows.map(({t})=>t.skin.size));size>=11;size--){
+        const h=size+2;
+        const slots=rows.map(({t,box})=>{
+          const label=labelFor(t),font=t.skin.weight+' '+size+'px/'+h+'px '+t.skin.family;
+          canvas.font=font;
+          const w=Math.ceil(canvas.measureText(label).width)+2,y=t.r.top+(t.r.height-h)/2;
+          const slot={left:edge-w,right:edge,top:y,bottom:y+h,height:h,width:w};
+          if(y<box.top+2||slot.bottom>box.bottom-2||!safeSlot(t,slot,slot,occupied))return null;
+          return {t,slot,label,font};
+        });
+        if(!slots.every(Boolean))continue;
+        for(const {t,slot,label,font} of slots){
+          mark('tag',slot,label,{font,color:t.skin.color,textAlign:'right',fontVariantNumeric:'tabular-nums'});
+          occupied.push(slot);t.badge=slot;
+        }
+        break;
+      }
+    }
+  }
   function place(t,occupied,mark){
     const {r,q,skin}=t;
     const label=labelFor(t);
@@ -209,6 +264,12 @@
     const paired=t.paired;
     const card=area.matches('button,[role=button],label,[role=radio],[role=option]')&&box.height<=145;
     const compact=card&&box.height<66;
+    // A centered grid item may wrap just the price, with the card's padding
+    // outside it. Allow same-line labels only in the parent grid's own space.
+    const parent=area.parentElement;
+    const grid=!paired&&!area.closest(control)&&parent&&parent!==document.body&&
+      parent.childElementCount<=16&&Math.abs(box.left+box.right-r.left-r.right)<4&&
+      getComputedStyle(parent).display==='grid'?parent:null;
     canvas.font=skin.font;
     const original=inkBox(r,canvas.measureText(t.raw));
     for(let size=skin.size;size>=Math.max(compact?10:11,skin.size-3);size--){
@@ -236,7 +297,11 @@
         const ink=inkBox(b,metrics);
         // Two-line buttons need a real gutter between the last line and the result.
         if(compact&&t.owner!==area&&y>mid&&(ink.top<original.bottom+3||ink.bottom>box.bottom-3))continue;
-        if(!safeSlot(t,b,ink,occupied))continue;
+        if(!safeSlot(t,b,ink,occupied)){
+          if(!grid||y!==mid||!safeSlot(t,b,ink,occupied,grid))continue;
+          if(Array.from(grid.children).some(el=>el!==area&&intersects(b,el.getBoundingClientRect())))continue;
+          b.scope=grid;
+        }
         mark('tag',b,label,{font,color:skin.color});
         occupied.push(b);t.badge=b;return;
       }
@@ -264,14 +329,26 @@
     for(const g of lines){
       if(!g.key.isConnected)continue;
       if(!g.prices.length)continue;
-      for(const price of g.prices){
+      for(let price of g.prices){
         const rects=Array.from(price.range.getClientRects()).filter(visible);
-        if(price.flexRow){
+        if(!rects.length||clipped(price.owner,price.flexRow?[rects[0]]:rects))continue;
+        if(price.labelRange){
+          const labels=Array.from(price.labelRange.getClientRects());
+          const [a]=labels,[b]=rects;
+          if(labels.length!==1||rects.length!==1||!visible(a)||a.bottom<=b.top||b.bottom<=a.top||b.left<a.right-1)continue;
+          if(!price.labelOwner.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})||clipped(price.labelOwner,labels))continue;
+          if(!price.labelOwner.contains(pageElement(a.left+a.width/2,a.top+a.height/2)))continue;
+          // Adjacent code and amount are one price. A distant label, or a
+          // conversion direction such as ETH → JPY, stays out of the anchor.
+          if(price.joined&&b.left-a.right<=12){
+            price={...price,range:price.joined};
+            rects.unshift(a);
+          }
+        }else if(price.flexRow){
           const [a,b]=rects;
           if(rects.length!==2||a.bottom<=b.top||b.bottom<=a.top||b.left<a.right-1||b.left-a.right>12)continue;
           if(!price.second.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})||clipped(price.second,[b]))continue;
         }
-        if(!rects.length||clipped(price.owner,price.flexRow?[rects[0]]:rects))continue;
         const last=rects.at(-1);
         const r=rects.length>1&&rects.every(b=>b.top<last.bottom&&b.bottom>last.top)
           ?price.range.getBoundingClientRect():last;
@@ -279,7 +356,7 @@
         const top=pageElement(x,y);
         if(!top||(!(price.flexRow||g.key).contains(top)&&!top.contains(price.owner)))continue;
         if(!price.owner.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})&&typeof price.owner.checkVisibility==='function')continue;
-        const t={...price,rects,r,origin:price.range.getBoundingClientRect(),q:quote(price.code,book,settings),skin:appearance(price.owner)};
+        const t={...price,rects,r,origin:price.range.getBoundingClientRect(),q:pairQuote(price.code,targetFor(settings),book,settings),skin:appearance(price.owner)};
         t.area=frameFor(t);
         targets.push(t);
         if(targets.length>=180)break;
@@ -313,6 +390,7 @@
       Object.assign(el.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',...style});
       nodes.append(el);r.mark=el;
     }
+    if(!hover&&targets.length>1)placeColumns(targets,occupied,mark);
     for(const t of targets){
       if(t.badge)continue;
       const other=targets.find(o=>o!==t&&o.area===t.area&&Math.abs(o.r.top-t.r.top)<5&&
@@ -320,7 +398,7 @@
       t.paired=!!other;
       if(!hover&&other&&!other.badge&&t.r.left<other.r.left&&placePair(t,other,occupied,mark))continue;
       if(t.paired)t.skin.size=Math.min(12,t.skin.size);
-      if(!hover&&t.q)place(t,occupied,mark);
+      if(!hover&&t.q&&!t.column)place(t,occupied,mark);
       if(!t.badge)for(const b of t.rects){
         const bar={left:b.left,top:b.bottom-1,width:b.width};
         mark('bar',bar,'',{color:t.skin.color});b.mark=bar.mark;
@@ -345,7 +423,10 @@
     if(q){
       lines.push(unitRate(code,q));
       lines.push(q.label);
-    }else lines.push(code+(book[code]?' 汇率已过期':' 暂无汇率'));
+    }else{
+      const missing=quote(code,book,settings)?targetFor(settings):code;
+      lines.push(missing+(book[missing]?' 汇率已过期':' 暂无汇率'));
+    }
     tip.textContent=lines.join('\n');
     tip.style.fontFamily=skin.family;
     tip.classList.toggle('dark',skin.dark);
@@ -462,7 +543,7 @@
       @media print{#dock,#undo{display:none}}
     </style>
     <div id="dock" hidden>
-      <button id="ball" aria-label="在本页显示人民币价格" aria-pressed="false" aria-expanded="false" aria-controls="rail" aria-keyshortcuts="Alt+Shift+Y">
+      <button id="ball" aria-label="本页价格换算" aria-pressed="false" aria-expanded="false" aria-controls="rail" aria-keyshortcuts="Alt+Shift+Y">
         <img alt="折合" draggable="false"><svg viewBox="0 0 12 12"><path d="M2 6l2.8 2.8L10 3"/></svg>
       </button>
       <div id="rail" role="group" aria-label="浮球操作" hidden>
@@ -556,7 +637,7 @@
     }
     function showHint(button){
       const b=button.getBoundingClientRect(),d=root.getBoundingClientRect();
-      hint.textContent=button===ball?(active?'隐藏人民币价格':'显示人民币价格'):button.getAttribute('aria-label');
+      hint.textContent=button===ball?(active?'隐藏':'显示')+targetFor(settings)+' 参考价':button.getAttribute('aria-label');
       hint.style.top=b.top+b.height/2-d.top+'px';
       hint.hidden=false;
       const r=hint.getBoundingClientRect();
@@ -643,7 +724,7 @@
       if(m.type==='set')toggle(!!m.on);
       if(m.type==='restore')dock.restore();
       if(m.type!=='list'&&active&&dirty&&!document.hidden){cancelAnimationFrame(frame);paint()}
-      send({active,hiddenBall:dock.hidden,blockedBall:dock.blocked,hits:hits.map(({code,amount,decimal})=>({
+      send({active,supportsTarget:true,hiddenBall:dock.hidden,blockedBall:dock.blocked,hits:hits.map(({code,amount,decimal})=>({
         code,amount:decimal.replace(/\D/g,'').length>15||String(amount).includes('e')?decimal:amount
       }))});
     });

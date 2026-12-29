@@ -2,6 +2,17 @@ const assert=require('node:assert/strict');
 require('../extension/core.js');
 const {scan,total,quote,yuan}=CnyCore;
 const fixtures=[
+  ['CLP CL$86,365','CLP:86365'],['CL$86,365','CLP:86365'],
+  ['CLPCL$86,365','CLP:86365'],['CL$86.365','CLP:86365'],['CL$1.234.567','CLP:1234567'],
+  ['CLP 86.365 / USD 86.365','CLP:86.365 USD:86.365'],
+  ['20 USD $10','USD:20 USD:10'],['Pro 100 JPY ¥15,273','JPY:15273'],
+  ['USD $100.00 JPY ¥15,273 CLP CL$86,365','USD:100 JPY:15273 CLP:86365'],
+  ['GBP £74.17 SEK 896.00 MXN MX$1,700.00','GBP:74.17 SEK:896 MXN:1700'],
+  ['CNY ¥100 JPY ¥500','JPY:500'],
+  ['JPY ¥15,273','JPY:15273'],['JPY\u00a0￥ 15,273','JPY:15273'],['JP¥15,273','JPY:15273'],
+  ['TZS 258,389.83','TZS:258389.83'],['258,389.83 TZS','TZS:258389.83'],
+  ['¥15,273 ￥199 CNY ¥50 RMB ￥80',''],['JPY ¥20% CL$30% PRO 100',''],
+  ['JPY ¥15,273 / CLP CL$86,365 / TZS 258,389.83','JPY:15273 CLP:86365 TZS:258389.83'],
   ['1 920 USDT','USDT:1920'],['USDT 1 920','USDT:1920'],['$1 920','USD:1920'],
   ['1 920 KZT','KZT:1920'],['1 920 000.50 PHP','PHP:1920000.5'],
   ['1\u2009920 USD','USD:1920'],['1\u00a0920 USD','USD:1920'],['1\u202f920 USDT','USDT:1920'],
@@ -32,10 +43,34 @@ for(const [text,expected] of fixtures)assert.equal(scan(text).map(t=>t.code+':'+
 for(const [text] of fixtures) for(const hit of scan(text))assert.equal(text.slice(hit.start,hit.end),hit.raw);
 assert.equal(scan('Pro 100 920 USDT')[0].raw,'920 USDT');
 const s='86365.00 CLP · $84.94';
+assert.deepEqual(scan('USD $100.00 / CLP CL$86,365 / $20','CAD').map(x=>[x.code,x.raw]),
+  [['USD','USD $100.00'],['CLP','CLP CL$86,365'],['CAD','$20']]);
 assert.deepEqual(scan(s).map(t=>s.slice(t.start,t.end)),['86365.00 CLP','$84.94']);
 assert.equal(yuan(0),'¥0.00');
 assert.equal(yuan(0.0038),'< ¥0.01');
 const {convert}=CnyCore;
+const {pairQuote,exchange,targetFor}=CnyCore;
+const snapshot={USD:{rate:7,time:Date.now()},JPY:{rate:.05,time:Date.now()},EUR:{rate:8,time:Date.now()}};
+assert.equal(targetFor({target:'???'}),'CNY');
+assert.deepEqual(scan('CNY ¥100 和 15 USD 和 25 人民币 和 ¥50','USD','USD').map(p=>[p.code,p.amount]),[['CNY',100],['CNY',25]]);
+assert.deepEqual(scan('RMB ￥80 / 人民币 ¥100 / 日元 ￥500 / ¥60','USD','EUR').map(p=>[p.code,p.raw]),
+  [['CNY','RMB ￥80'],['CNY','人民币 ¥100'],['JPY','日元 ￥500']]);
+assert.equal(exchange('200',pairQuote('JPY','EUR',snapshot,{})).text,'€1.25');
+assert.equal(exchange('100',pairQuote('USD','JPY',snapshot,{})).text,'JP¥14,000');
+assert.equal(exchange('700',pairQuote('CNY','USD',snapshot,{})).copy,'100.00');
+assert.equal(exchange('700',pairQuote('CNY','USD',snapshot,{})).text,'US$100.00');
+assert.deepEqual(convert('-0.0000001',1,'USDT'),{text:'> -USDT 0.000001',copy:''});
+assert.equal(convert('1.2345675',1,'USDC').copy,'1.234568');
+assert.equal(pairQuote('JPY','JPY',snapshot,{}),null);
+assert.equal(exchange('0.025',pairQuote('CNY','JPY',snapshot,{})).copy,'');
+assert.equal(exchange('999999999999.999999999999999999',pairQuote('CNY','JPY',snapshot,{})).copy,'20000000000000');
+assert.equal(exchange('1.005',pairQuote('USD','EUR',{...snapshot,USD:{rate:8,time:Date.now()}},{})).copy,'1.01');
+assert.equal(exchange('0.001',pairQuote('EUR','JPY',snapshot,{})).text,'< JP¥1');
+assert.equal(exchange('10',pairQuote('USD','EUR',snapshot,{manual:{USD:7.2}})).copy,'9.00');
+assert.equal(pairQuote('EUR','USD',snapshot,{pairs:{'USD/EUR':.8}}).rate,1.25);
+assert.equal(pairQuote('USD','HKD',snapshot,{}),null);
+assert.equal(pairQuote('USD','EUR',{...snapshot,EUR:{rate:8,time:0}},{}),null);
+assert.ok(pairQuote('USD','JPY',{...snapshot,JPY:{...snapshot.JPY,failed:true}},{}).stale);
 assert.equal(convert('12.24',6.6785).text,'¥81.74');
 assert.equal(convert('1.005',1).copy,'1.01');
 assert.equal(convert('-1.005',1).copy,'-1.01');

@@ -31,4 +31,4 @@ npm run build
 
 同步修改 manifest、package.json、package-lock.json 和版本说明。运行测试与打包命令。输出为仓库根目录下的 `zhehe-<版本>.zip` 和同名 `.sha256`。压缩包包含扩展文件和许可证，可解压后直接加载。已有同版本文件内容不一致时会终止打包，保留原文件。
 
-用 PowerShell 的 `Get-FileHash -Algorithm SHA256 -LiteralPath '.\zhehe-1.3.0.zip'` 对照校验文件。正式分发前请从压缩包解压验证。GitHub Actions 工作流只生成测试构件，不自动发布 Release。
+用 PowerShell 的 `Get-FileHash -Algorithm SHA256 -LiteralPath '.\zhehe-1.4.2.zip'` 对照校验文件。正式分发前请从压缩包解压验证。GitHub Actions 工作流只生成测试构件，不自动发布 Release。

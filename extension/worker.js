@@ -90,3 +90,24 @@ chrome.permissions.onRemoved.addListener(async ()=>{
     if(!await chrome.permissions.contains({origins:s.matches})) await chrome.scripting.unregisterContentScripts({ids:[s.id]});
   }
 });
+// Local reloads may discard dynamic registrations. Only restore the explicit,
+// one-time selection from the popup, never infer opt-in from permissions.
+async function restoreSites(){
+  const {reloadSites}=await chrome.storage.local.get('reloadSites');
+  if(!reloadSites)return;
+  await chrome.storage.local.remove('reloadSites');
+  const {version,sites,time}=reloadSites;
+  if(version!==chrome.runtime.getManifest().version||!Array.isArray(sites)||
+     !Number.isFinite(time)||time>Date.now()||Date.now()-time>300000)return;
+  const {origins=[]}=await chrome.permissions.getAll();
+  const registered=new Set((await chrome.scripting.getRegisteredContentScripts()).map(r=>r.id));
+  for(const pattern of new Set(sites)){
+    if(!origins.includes(pattern)||!/^https?:\/\/[^/*]+\/\*$/.test(pattern))continue;
+    const u=new URL(pattern);
+    if(pattern!==u.protocol+'//'+u.hostname+'/*')continue;
+    const id='page-'+u.protocol.slice(0,-1)+'-'+u.hostname;
+    if(registered.has(id))continue;
+    await chrome.scripting.registerContentScripts([{id,matches:[pattern],js:['core.js','page.js'],runAt:'document_idle'}]);
+  }
+}
+chrome.runtime.onInstalled.addListener(restoreSites);

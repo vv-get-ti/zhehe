@@ -48,8 +48,9 @@ fs.mkdirSync(out,{recursive:true});
     await popup.goto('chrome-extension://'+new URL(sw.url()).host+'/popup.html');
     await popup.waitForSelector('#active[aria-checked=true]');
     await popup.bringToFront();
-    await popup.locator('#choices').selectOption({index:2});
-    assert.equal(await popup.locator('#sum').innerText(),'≈ ¥144.94');
+    await popup.locator('#picker').click();
+    await popup.locator('#choices button').nth(1).click();
+    assert.equal(await popup.locator('#sum').inputValue(),'144.94');
     await popup.locator('#amount').blur();
     const shot=async name=>{
       await popup.waitForTimeout(350);

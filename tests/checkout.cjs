@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const path=require('node:path');
 const ext=path.resolve(__dirname,'../extension');
 (async()=>{
-  const ctx=await chromium.launchPersistentContext('',{headless:true,channel:'chromium',
+  const ctx=await chromium.launchPersistentContext('',{headless:true,channel:'chromium',deviceScaleFactor:process.env.PANEL_DIR?2:1,
     args:['--disable-extensions-except='+ext,'--load-extension='+ext],viewport:{width:560,height:400}});
   try{
     const sw=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
@@ -62,5 +62,176 @@ const ext=path.resolve(__dirname,'../extension');
     await page.locator('strong').evaluate(e=>e.firstChild.data='7.70');
     await check(7.7,'51.44');
     console.log('PASS checkout: separate amounts, unchanged layout, updated total, no cross-row/control/hidden matches');
+    await sw.evaluate(()=>chrome.storage.local.set({book:{USD:{rate:6.67773,time:Date.now(),source:'Fixture'}},settings:{}}));
+    await page.evaluate(()=>{
+      document.body.innerHTML=`<style>
+        main{box-sizing:border-box;width:432px;padding:0;border:0;font:20px Arial}
+        .fee{height:46px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box}
+        .fee:first-child{border-bottom:1px solid #ccc}
+        .fee:last-child{height:34px;padding-top:12px}
+        .fee b{display:flex;gap:4px;align-items:baseline}
+        .fee small{font-size:15px}
+      </style><main role="button">
+        <div class="fee"><span>开卡费</span><b>0.30<small>USD</small></b></div>
+        <div class="fee"><span>最低开卡金额</span><b>5.00<small>USD</small></b></div>
+      </main>`;
+    });
+    const original=await layout();
+    const fees=await read();
+    assert.deepEqual(fees.hits,[{code:'USD',amount:.3},{code:'USD',amount:5}]);
+    assert.deepEqual(fees.tags.map(t=>t.text),['≈ ¥2.00','≈ ¥33.39']);
+    assert.equal(fees.tags.length,2);
+    const [first,second]=fees.tags.map(t=>t.box);
+    const prices=await page.locator('.fee b').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));
+    for(const [i,box] of [first,second].entries()){
+      assert.ok(box.right<=prices[i].left-4,'reference must precede the original amount');
+      assert.ok(Math.abs(box.top+box.height/2-prices[i].top-prices[i].height/2)<3,'reference must stay on its row');
+    }
+    assert.ok(Math.abs(first.right-second.right)<1,'reference prices must share a right edge');
+    assert.deepEqual(await layout(),original);
+    if(process.env.FEES_SHOT)await page.screenshot({path:process.env.FEES_SHOT,clip:{x:8,y:8,width:485,height:136}});
+    await page.locator('.fee b').last().evaluate(el=>el.firstChild.data='15.00');
+    const changed=await read();
+    assert.equal(changed.tags.length,2);
+    assert.equal(changed.tags[0].box.right,changed.tags[1].box.right);
+    await page.locator('main').evaluate(el=>el.style.width='230px');
+    assert.equal((await read()).tags.length,0,'no mixed placement when the column cannot fit');
+    console.log('PASS grouped fee alignment, no change to page layout, narrow fallback');
+    await page.setViewportSize({width:1220,height:440});
+    await sw.evaluate(async()=>{
+      const rates={PHP:.10386,EGP:.12397,CLP:.006566,USD:6.67773,JPY:.041036,SGD:5.14,GBP:8.53,SEK:.63594,MXN:.3361,TZS:.002376};
+      const book=Object.fromEntries(Object.entries(rates).map(([code,rate])=>[code,{rate,time:Date.now(),source:'测试报价'}]));
+      await chrome.storage.local.set({book,settings:{}});
+    });
+    await page.evaluate(()=>{
+      const entries=[
+        ['菲律宾 PH','PHP ₱5,794.64'],['埃及 EG','EGP E£4,736.84'],['智利 CL','CLP CL$86,365'],
+        ['美国 US','USD $100.00'],['日本 JP','<span>JPY</span><span>¥15,273</span>'],
+        ['新加坡 SG','SGD S$126.61'],['英国 GB','GBP £74.17'],['瑞典 SE','SEK 896.00'],
+        ['墨西哥 MX','MXN MX$1,700.00'],['坦桑尼亚 TZ','TZS 258,389.83']
+      ];
+      document.body.innerHTML=`<style>
+        main{border:0;padding:0;width:auto;display:grid;grid-template-columns:repeat(5,210px);gap:16px}
+        button{background:#f1f5f9;color:#1b2a43;border:1px solid #d4deef;border-radius:12px;height:85px;
+          padding:10px 18px;font:16px/24px system-ui;text-align:left}
+        button div{display:flex;gap:4px;color:#566883}
+        button:focus{outline:2px solid #0766ff}
+      </style><main>`+entries.map(([name,price])=>'<button><b>'+name+'</b><div>'+price+'</div></button>').join('')+'</main>';
+    });
+    const regions=await read();
+    assert.deepEqual(regions.hits.map(h=>h.code),['PHP','EGP','CLP','USD','JPY','SGD','GBP','SEK','MXN','TZS']);
+    assert.deepEqual(regions.hits.map(h=>h.amount),[5794.64,4736.84,86365,100,15273,126.61,74.17,896,1700,258389.83]);
+    assert.equal(regions.tags.length,10);
+    for(const button of await page.locator('button').all()){
+      const b=await button.boundingBox();
+      const labels=regions.tags.filter(({box})=>box.left>=b.x&&box.right<=b.x+b.width&&
+        box.top>=b.y&&box.bottom<=b.y+b.height+2);
+      assert.equal(labels.length,1);
+      const line=await button.locator('div').boundingBox();
+      assert.ok(Math.abs(labels[0].box.left-line.x)<2,'reference should align with the full price line: '+await button.innerText());
+    }
+    await page.locator('button').nth(2).click();
+    assert.equal(await page.locator('button:focus').count(),1);
+    await page.mouse.move(0,0);
+    if(process.env.REGIONS_SHOT)await page.screenshot({path:process.env.REGIONS_SHOT,clip:{x:12,y:12,width:1150,height:226}});
+    console.log('PASS 10 country prices, each with one visible conversion inside its own button');
+    const panel=await ctx.newPage();
+    panel.setDefaultTimeout(4500);
+    await panel.setViewportSize({width:308,height:600});
+    const openPopup=async()=>{
+      await page.bringToFront();
+      await panel.goto(sw.url().replace('worker.js','popup.html'));
+      await panel.waitForSelector('#active:enabled');
+      await panel.bringToFront();
+    };
+    await openPopup();
+    const loc=s=>panel.locator(s);
+    const top=await loc('#amount').boundingBox();
+    const shot=async name=>{
+      await panel.mouse.move(1,1);
+      if(process.env.PANEL_DIR)await loc('body').screenshot({path:path.join(process.env.PANEL_DIR,name+'.png'),animations:'disabled'});
+    };
+    const checkInline=async()=>{
+      for(const selector of ['#amount','#sum','#active','#rate']){
+        assert.ok(await loc(selector).evaluate(e=>{
+          const b=e.getBoundingClientRect();
+          return b.width>0&&b.bottom<=innerHeight&&e.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+        }),selector+' must stay visible and usable');
+      }
+      assert.ok(await panel.evaluate(()=>document.body.scrollWidth<=308&&document.body.scrollHeight<=600));
+    };
+    for(const colorScheme of ['light','dark']){
+      await panel.emulateMedia({colorScheme});
+      await loc('#amount').blur();
+      await shot('home-'+colorScheme);
+      await loc('#currency').click();await checkInline();
+      assert.equal(await loc('#currency').getAttribute('aria-expanded'),'true');
+      await shot('coins-'+colorScheme);
+      await loc('#search').fill('日本');await loc('#search').press('Escape');
+      assert.equal(await loc('#code').innerText(),'USD');
+      await loc('#picker').click();await checkInline();
+      assert.equal(await loc('#choices button').count(),10);
+      assert.deepEqual(await loc('#amount').boundingBox(),top);
+      await shot('prices-'+colorScheme);
+      await loc('#picker').click();
+      await loc('#adjust').click();await checkInline();await shot('edit-'+colorScheme);
+      await loc('#cancel').click();
+    }
+    await loc('#picker').click();
+    await loc('#choices button[value="JPY-15273"]').click();
+    assert.equal(await loc('#amount').inputValue(),'15273');
+    assert.equal(await loc('#sum').inputValue(),'626.74');
+    await loc('#toCurrency').click();await checkInline();
+    await loc('#pins button[value="USD"]').click();
+    assert.equal(await loc('#toCode').innerText(),'USD');
+    assert.equal(await loc('#amount').inputValue(),'15273');
+    await panel.close();await page.bringToFront();
+    console.log('PASS inline currency, price and rate controls with both amounts accessible');
+    await sw.evaluate(()=>chrome.storage.local.set({settings:{manual:{JPY:0.05,USD:7}}}));
+    await page.evaluate(()=>{
+      document.body.innerHTML=`<style>
+        .row{display:flex;align-items:center;justify-content:space-between;width:276px;height:45px;padding:0 12px}
+        .row small{font-size:13px}
+      </style>
+      <div class="row" role="link">ETH → JPY <small>¥15,273</small></div>
+      <div class="row"><span>JPY</span><small>￥2,000</small></div>
+      <div class="row">USD → CNY <small>¥500</small></div>
+      <div class="row">JPY → USD <small>¥800</small></div>
+      <div class="row">From Japan <small>¥120</small></div>
+      <div class="row"><span style="visibility:hidden">JPY</span><small>¥900</small></div>
+      <div class="row"><span>JPY</span><button>¥320</button></div>
+      <div class="row" style="flex-direction:column"><span>JPY</span><small>¥750</small></div>`;
+    });
+    const routed=await read();
+    assert.deepEqual(routed.hits,[{code:'JPY',amount:15273},{code:'JPY',amount:2000}]);
+    assert.deepEqual(routed.tags.map(t=>t.text),['≈ ¥763.65 *','≈ ¥100.00 *']);
+    await sw.evaluate(()=>chrome.storage.local.set({settings:{target:'JPY',manual:{JPY:0.05,USD:7}}}));
+    assert.deepEqual((await read()).hits,[{code:'CNY',amount:500}]);
+    console.log('PASS labelled yen and yuan, no guessing across controls or ambiguous symbols');
+    await sw.evaluate(()=>chrome.storage.local.set({settings:{manual:{USD:7}}}));
+    await page.evaluate(()=>{
+      document.body.innerHTML=`<style>
+        main{padding:0;border:0;width:100%;display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}
+        article{display:grid;justify-items:center;align-content:center;height:190px;position:relative}
+        .price{width:131px;padding:18px 0 0;text-align:center;font:17px/22px Arial}
+        aside{position:absolute;top:50%;height:32px;width:80px;background:#ddd}
+      </style><main>
+      <article><div class="price"><span>$129.00</span></div></article>
+      <article><div style="width:100%" class="price"><span>$79.00</span></div></article>
+      <article><div class="price"><span>$149.00</span></div>
+        <aside style="right:0"></aside><aside style="left:0"></aside></article>
+      </main>`;
+    });
+    const gridBefore=await layout();
+    const grid=await read();
+    assert.deepEqual(grid.hits.map(h=>h.amount),[129,79,149]);
+    assert.deepEqual(grid.tags.map(t=>t.text),['≈ ¥903.00 *','≈ ¥553.00 *']);
+    const gridPrices=await page.locator('.price span').evaluateAll(nodes=>nodes.map(e=>e.getBoundingClientRect().toJSON()));
+    for(const [i,t] of grid.tags.entries()){
+      assert.ok(t.box.left>=gridPrices[i].right+4);
+      assert.ok(Math.abs(t.box.top+t.box.height/2-gridPrices[i].top-gridPrices[i].height/2)<2);
+    }
+    assert.deepEqual(await layout(),gridBefore);
+    console.log('PASS centered grid prices use empty space, never cover siblings');
   }finally{await ctx.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
