@@ -10,7 +10,7 @@ const scope=vm.createContext({
   chrome:{storage:{local:{
     async get(keys){return structuredClone(Object.fromEntries([].concat(keys).map(k=>[k,db[k]])))},
     async set(data){Object.assign(db,structuredClone(data))}
-  }},runtime:{onMessage:event,onInstalled:event},permissions:{onRemoved:event},commands:{onCommand:event}},
+  }},runtime:{onMessage:event,onInstalled:event,onStartup:event},permissions:{onRemoved:event},commands:{onCommand:event}},
   async fetch(url,opts){
     urls.push(url);
     assert.equal(opts.credentials,'omit');assert.equal(opts.referrerPolicy,'no-referrer');

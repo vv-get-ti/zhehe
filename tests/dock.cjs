@@ -43,6 +43,42 @@ require('node:fs').mkdirSync(out,{recursive:true});
     const shot=(name,clip)=>page.screenshot({path:path.join(out,name+'.png'),clip});
     const state=()=>sw.evaluate(id=>chrome.tabs.sendMessage(id,{type:'state'}),id);
     await wait(400);
+    const home=await part();
+    // A floating toolbar may re-render its icons or collapse briefly during loading.
+    const toolbar=top=>'<aside style="right:0;top:'+top+'px;bottom:auto;width:54px;height:120px;background:white"><button style="width:54px;height:60px">客服</button><div style="height:60px">帮助</div></aside>';
+    await fixture(toolbar(150));
+    const safe=await part();
+    await fixture(toolbar(165));
+    const shifted=await part();
+    await shot('floating-toolbar',{x:560,y:50,width:280,height:270});
+    console.log('floating toolbar',{home,safe,shifted});
+    assert(safe.bottom<=150||safe.y-(safe.bottom-safe.y)>=270,'clear the entire fixed toolbar');
+    assert.equal(shifted.y,safe.y,'keep a safe perch when the toolbar moves away');
+    // Measure the actual move inside the tab. A delayed automation round trip
+    // could otherwise sample after the clearance timer has already expired.
+    const elapsed=await sw.evaluate(async tabId=>(await chrome.scripting.executeScript({target:{tabId},func:()=>{
+      const shadow=Array.from(document.documentElement.children).map(n=>chrome.dom.openOrClosedShadowRoot(n)).find(s=>s?.querySelector('#dock'));
+      const dock=shadow.querySelector('#dock'),initial=dock.style.top;
+      return new Promise(resolve=>{
+        const start=performance.now();
+        const watch=new MutationObserver(()=>{
+          if(dock.style.top===initial)return;
+          watch.disconnect();clearTimeout(timeout);resolve(performance.now()-start);
+        });
+        const timeout=setTimeout(()=>{watch.disconnect();resolve(null)},4000);
+        watch.observe(dock,{attributes:true,attributeFilter:['style']});
+        document.getElementById('extra').replaceChildren();
+      });
+    }}))[0].result,id);
+    assert(elapsed>=700,'do not bounce back during a brief collapse, elapsed ms: '+elapsed);
+    assert.equal((await part()).y,home.y);
+    await fixture(toolbar(150));
+    await page.mouse.move(safe.x,safe.y);await wait(550);
+    await fixture('');await wait(800);
+    assert.equal((await part()).y,safe.y,'do not move away from the pointer');
+    assert(await part('#rail'),'the open menu remains usable during recovery');
+    await page.mouse.move(300,100);await wait(1100);
+    assert.equal((await part()).y,home.y,'return when the preferred position stays clear');
     await fixture('<aside style="height:100%"><ul>'+('<li></li>'.repeat(10))+'</ul></aside>');
     const list=await part();
     await fixture('');

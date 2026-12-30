@@ -7,7 +7,7 @@
 
 ## View converted prices
 
-This guide covers Zhehe 1.4.2. The interface is in Simplified Chinese and the default target currency is CNY.
+This guide covers Zhehe 1.4.3. The interface is in Simplified Chinese and the default target currency is CNY.
 
 Open a page with foreign prices and press `Alt+Shift+Y`, or click **折合** in the Chrome toolbar and turn on **网页换算** (enable conversion).
 
@@ -21,13 +21,17 @@ To show conversions only on hover, click the gear in the upper right of the popu
 
 Drag the icon to reposition it. Hover over it to move it to the other side of the page or hide it. To bring it back, click **折合** in the toolbar and select **显示浮球** (show floating icon).
 
+The icon moves aside for floating toolbars and prices. It returns once its original spot stays clear and you finish using the controls. If neither edge has space, use the browser toolbar to toggle conversion.
+
 Hiding the icon leaves the labels in place. To turn off conversion, press `Alt+Shift+Y` again.
 
 ### Enable automatic conversion on a site
 
 Turn on **本站自动启用** (enable automatically on this site) and confirm site access when Chrome prompts you. Conversion starts automatically on your next visit. The current page keeps its existing setting. To enable conversion immediately, turn on **网页换算**.
 
-To disable automatic conversion, find the site under **自动开启的网站** in Settings and click **移除** (remove).
+The setting covers all paths with the same protocol and hostname. Enable subdomains separately. Zhehe saves your choices locally and restores them after updates if the corresponding permissions remain active. If an older version lost a site's setting, turn on **本站自动启用** again for that site.
+
+For a site listed under **已授权，未自动开启** (access granted, automatic conversion off) in Settings, click **开启** (enable). To disable automatic conversion, find the site under **自动开启的网站** and click **移除** (remove).
 
 ## Convert a single amount
 

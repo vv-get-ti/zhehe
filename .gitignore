@@ -19,6 +19,7 @@
 !/extension/core.js
 !/extension/page.js
 !/extension/worker.js
+!/extension/background.js
 !/extension/popup.html
 !/extension/popup.js
 !/extension/popup.css

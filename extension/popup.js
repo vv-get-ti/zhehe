@@ -406,7 +406,7 @@ function renderSettings(){
   syncSites();
 }
 
-// Registered scripts are the single source of truth, including existing 1.1.x entries.
+// Display only registrations the browser actually has, even after a failed repair.
 async function syncSites(){
   const [registered,{origins=[]}]=await Promise.all([
     chrome.scripting.getRegisteredContentScripts(),chrome.permissions.getAll()
@@ -427,18 +427,24 @@ async function syncSites(){
     empty.textContent='还没有设置';
     list.append(empty);
   }
-  for(const row of rows){
-    const line=document.createElement('div'),origin=document.createElement('span'),cancel=document.createElement('button');
+  function siteLine(row,on){
+    const line=document.createElement('div'),origin=document.createElement('span'),action=document.createElement('button');
     line.className='site-item';
     const hostText=row.matches[0].replace(/\/\*$/,'');
     origin.className='site-origin';
     origin.textContent=hostText;
     origin.title=hostText;
-    cancel.type='button';
-    cancel.textContent='移除';
-    cancel.onclick=()=>setAuto(row,false);
-    line.append(origin,cancel);list.append(line);
+    action.type='button';
+    action.textContent=on?'开启':'移除';
+    action.setAttribute('aria-label',action.textContent+' '+hostText);
+    action.onclick=()=>{action.disabled=true;setAuto(row,on)};
+    line.append(origin,action);return line;
   }
+  for(const row of rows)list.append(siteLine(row,false));
+  const fixed=chrome.runtime.getManifest().host_permissions;
+  const available=origins.filter(p=>/^https?:\/\/[^/*]+\/\*$/.test(p)&&!fixed.includes(p)&&!rows.some(r=>r.matches.includes(p)));
+  $('grantedSites').replaceChildren(...available.map(p=>siteLine({matches:[p]},true)));
+  $('grantedGroup').hidden=!available.length;
 }
 let siteGranted=false;
 async function setAuto(row,on){
@@ -446,17 +452,14 @@ async function setAuto(row,on){
   try{
     if(on){
       const permission={origins:row.matches};
-      if(!await (row===site&&siteGranted?chrome.permissions.contains(permission):chrome.permissions.request(permission))){
+      if(!await (row!==site||siteGranted?chrome.permissions.contains(permission):chrome.permissions.request(permission))){
         $('notice').textContent='未开启自动，不影响手动开关。';return;
       }
-      await chrome.scripting.registerContentScripts([{...row,js:scripts,runAt:'document_idle'}]);
-    }else{
-      await chrome.scripting.unregisterContentScripts({ids:[row.id]});
-      const origins=row.matches.filter(p=>!chrome.runtime.getManifest().host_permissions.includes(p));
-      if(origins.length)await chrome.permissions.remove({origins});
     }
-    if(row.id===site?.id)$('notice').textContent='';
-    feedback(on?'下次访问本站将自动开启':'已取消本站自动开启');
+    const ok=await chrome.runtime.sendMessage({type:'autoSites',change:{pattern:row.matches[0],on}});
+    if(!ok)throw Error('Site registration failed');
+    if(row.matches[0]===site?.matches[0])$('notice').textContent='';
+    feedback(on?'下次访问该网站将自动开启':'已取消该网站自动开启');
   }catch{feedback('未能更改自动开启，请检查本站权限')}
   finally{await syncSites();$('auto').disabled=false}
 }
@@ -541,9 +544,15 @@ async function startup(){
   $('hostWrap').hidden=false;
   $('website').hidden=false;
   updatePageStatus();
+  // The popup may already have been updated while an unpacked worker is still old.
+  await chrome.runtime.sendMessage({type:'autoSites'}).catch(()=>{});
   await syncSites();$('auto').disabled=false;
   const state=await message({type:'state'}).catch(()=>null);
   if(state)showItems(state);
+  else if($('auto').getAttribute('aria-checked')==='true')$('notice').textContent='本站已设为自动。当前页可打开「网页换算」或刷新后生效。';
+  else if(siteGranted&&!chrome.runtime.getManifest().host_permissions.includes(site.matches[0])){
+    $('notice').textContent='本站已有访问权限，但未自动开启。需要时请打开「本站自动启用」。';
+  }
   $('active').disabled=false;
   // Poll only the cached list in a document already running the extension.
   setInterval(async()=>{

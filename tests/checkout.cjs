@@ -140,7 +140,7 @@ const ext=path.resolve(__dirname,'../extension');
     await panel.setViewportSize({width:308,height:600});
     const openPopup=async()=>{
       await page.bringToFront();
-      await panel.goto(sw.url().replace('worker.js','popup.html'));
+      await panel.goto(new URL('popup.html',sw.url()).href);
       await panel.waitForSelector('#active:enabled');
       await panel.bringToFront();
     };

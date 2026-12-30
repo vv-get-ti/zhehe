@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "折合",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "minimum_chrome_version": "114",
   "description": "保留网页原价，自动对照你选择的货币。支持双向换算、搜索币种和自定义汇率。",
   "permissions": [
@@ -19,7 +19,7 @@
     "https://api.coingecko.com/*"
   ],
   "background": {
-    "service_worker": "worker.js"
+    "service_worker": "background.js"
   },
   "action": {
     "default_icon": {

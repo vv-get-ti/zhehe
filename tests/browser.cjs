@@ -104,6 +104,8 @@ fs.mkdirSync(out,{recursive:true});
       assert.equal((await part('#move')).x,(await part('#hide')).x);
     };
     assert.equal((await part('#ball img')).icon,64);
+    assert.equal((await part('#ball img')).w,26);
+    assert.equal((await part('#ball')).w,36);
     await hoverBall();
     await page.screenshot({path:path.join(out,'rail.png'),clip:{x:300,y:105,width:660,height:485}});
     await point('#ball',true);await sleep(120);
@@ -466,12 +468,29 @@ fs.mkdirSync(out,{recursive:true});
       return (await chrome.storage.local.get('reloadSites')).reloadSites;
     });
     assert.deepEqual(snapshot.sites,['https://open.er-api.com/*']);
+    assert.deepEqual(await sw.evaluate(()=>chrome.storage.local.get('autoSites')),{autoSites:snapshot.sites});
+    // An ordinary update can lose scripts without a popup reload snapshot.
+    const repaired=await sw.evaluate(async()=>{
+      await chrome.storage.local.remove('reloadSites');
+      await chrome.scripting.unregisterContentScripts();
+      await chrome.storage.local.set({autoSites:['https://open.er-api.com/*','https://no-grant.invalid/*','https://*/*','https://[bad/*']});
+      await Promise.all([syncAutoSites(),syncAutoSites()]);
+      return [(await chrome.scripting.getRegisteredContentScripts()).map(r=>r.matches),await chrome.storage.local.get('autoSites')];
+    });
+    assert.deepEqual(repaired,[[snapshot.sites],{autoSites:snapshot.sites}]);
+    const revoked=await sw.evaluate(async sites=>{
+      await syncAutoSites(null,sites);
+      await syncAutoSites(); // a retained grant alone must never undo revocation
+      return [await chrome.scripting.getRegisteredContentScripts(),await chrome.storage.local.get('autoSites')];
+    },snapshot.sites);
+    assert.deepEqual(revoked,[[],{autoSites:[]}]);
     const restored=await sw.evaluate(async record=>{
       await chrome.scripting.unregisterContentScripts();
+      await chrome.storage.local.remove('autoSites');
       record.sites.push('https://no-grant.invalid/*','https://*/*');
       await chrome.storage.local.set({reloadSites:record});
-      await restoreSites();
-      await restoreSites();
+      await syncAutoSites();
+      await syncAutoSites();
       return [(await chrome.scripting.getRegisteredContentScripts()).map(row=>row.matches),
         await chrome.storage.local.get('reloadSites')];
     },snapshot);
@@ -485,7 +504,26 @@ fs.mkdirSync(out,{recursive:true});
     await autoPanel.locator('#prefs').evaluate(async el=>{await Promise.all(el.getAnimations().map(a=>a.finished))});
     await autoPanel.locator('#sites button').click();
     await autoPanel.waitForFunction(()=>document.getElementById('auto').getAttribute('aria-checked')==='false');
+    await sw.evaluate(()=>syncAutoSites());
+    assert.deepEqual(await sw.evaluate(()=>chrome.storage.local.get('autoSites')),{autoSites:[]});
+    assert.equal(await sw.evaluate(async()=> (await chrome.scripting.getRegisteredContentScripts()).length),0);
     assert((await send({type:'state'})).active);
+    assert(!await autoPanel.locator('#grantedGroup').isVisible(),'ignore fixed rate hosts');
+    // Present the fixture grant as optional in the UI only. The worker still
+    // validates the actual grant, and the test requests no new site access.
+    await autoPanel.evaluate(async()=>{
+      const manifest=chrome.runtime.getManifest();
+      chrome.runtime.getManifest=()=>({...manifest,host_permissions:manifest.host_permissions.filter(p=>p!=='https://open.er-api.com/*')});
+      chrome.permissions.request=async()=>{throw Error('must not request a new grant')};
+      await syncSites();
+    });
+    assert.equal(await autoPanel.locator('#grantedSites .site-origin').innerText(),'https://open.er-api.com');
+    assert.equal(await sw.evaluate(async()=> (await chrome.scripting.getRegisteredContentScripts()).length),0);
+    await autoPanel.locator('#grantedSites button').click();
+    await autoPanel.waitForSelector('#auto[aria-checked=true]',{state:'attached'});
+    assert(!await autoPanel.locator('#grantedGroup').isVisible());
+    await autoPanel.locator('#sites button').click();
+    await autoPanel.waitForSelector('#auto[aria-checked=false]',{state:'attached'});
     await autoPanel.close();await page.reload();await sleep(500);
     assert.equal(await sw.evaluate(id=>chrome.tabs.sendMessage(id,{type:'state'}).catch(()=>null),tabId),null);
     const restricted=await ctx.newPage();await restricted.goto(popupURL);

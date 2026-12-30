@@ -1,6 +1,6 @@
 <h1 align="center">Zhehe · 折合</h1>
 
-<p align="center">Zhehe is a Chrome extension that shows converted amounts next to original prices. The default currency is Chinese yuan.</p>
+<p align="center">Zhehe displays converted amounts next to the original prices. It supports multiple currencies and custom exchange rates.</p>
 
 <p align="center">
   <a href="#install">Install</a> ·
@@ -10,19 +10,23 @@
 
 ![Click the floating button to see yuan estimates next to HKD and USD prices on Apple’s stores and next to USDT, USDC, USD, EUR and GBP amounts on Crypto Bubbles.](docs/images/zhehe.gif)
 
-Click the floating button on the right to turn on Zhehe. When you browse headphones on Apple’s Hong Kong store or phone cases on its US store, the original prices stay visible alongside their value in yuan.
+## Price conversion on web pages
 
-Zhehe can convert several currencies on the same page at once. The example shows USDT, USDC, USD, EUR and GBP amounts in yuan. Hover over an amount to check the rate, its source and when it was last updated.
+When **网页换算** (page conversion) is on, Zhehe converts prices in different currencies on the same page to your selected currency. To change the target currency for all sites, click the currency next to **网页换算**.
 
-When shopping overseas, you can compare products in yuan and see how much each discount saves you.
+The demo shows HKD, USD, USDT, USDC, EUR and GBP prices converted to CNY. Hover over a price to see the rate, its source and when it was last updated.
 
-The two keyboards below cost about ¥695 and ¥795 on sale.
+Zhehe converts list prices and sale prices separately. The two keyboards below cost about ¥695 and ¥795 on sale.
 
 ![Sale and list prices for two keyboards with the corresponding CNY amounts underneath](docs/images/shopping.png)
 
 For AI subscriptions, you can compare prices in yuan across plans and see how monthly and annual billing differ.
 
 ![Claude Pro, Max and Ultra subscription prices and billing terms](docs/images/plans.png)
+
+## Two-way conversion
+
+Select two currencies in the calculator and enter an amount in either field. The other field updates automatically. To use a price detected on the current page, click **选价格** (select a price).
 
 ## Custom exchange rates
 
@@ -40,9 +44,7 @@ Zhehe lets you set separate rates for USD and USDT based on what you paid for ea
 
 Use desktop Chrome 114 or later. The extension interface is in Simplified Chinese.
 
-Zhehe converts prices to CNY by default. Click the currency beside **网页换算** to switch to JPY, USD or another currency. You can select a currency and enter an amount on either calculator row.
-
-1. Download [zhehe-1.4.2.zip](https://github.com/vv-get-ti/zhehe/releases/download/v1.4.2/zhehe-1.4.2.zip) and extract it to a folder you plan to keep. If you have the source code, use the [extension](extension/) folder directly.
+1. Download [zhehe-1.4.3.zip](https://github.com/vv-get-ti/zhehe/releases/download/v1.4.3/zhehe-1.4.3.zip) and extract it to a folder you plan to keep. If you have the source code, use the [extension](extension/) folder directly.
 2. Open `chrome://extensions` and turn on **Developer mode** in the upper right.
 3. Click **Load unpacked** and select the folder that directly contains `manifest.json`.
 

@@ -85,29 +85,74 @@ chrome.commands.onCommand.addListener(async (name,tab)=>{
     if(!state) await chrome.scripting.executeScript({target:{tabId:tab.id},files:['core.js','page.js']});
   }catch{}
 });
-chrome.permissions.onRemoved.addListener(async ()=>{
-  for (const s of await chrome.scripting.getRegisteredContentScripts()){
-    if(!await chrome.permissions.contains({origins:s.matches})) await chrome.scripting.unregisterContentScripts({ids:[s.id]});
-  }
-});
-// Local reloads may discard dynamic registrations. Only restore the explicit,
-// one-time selection from the popup, never infer opt-in from permissions.
-async function restoreSites(){
-  const {reloadSites}=await chrome.storage.local.get('reloadSites');
-  if(!reloadSites)return;
-  await chrome.storage.local.remove('reloadSites');
-  const {version,sites,time}=reloadSites;
-  if(version!==chrome.runtime.getManifest().version||!Array.isArray(sites)||
-     !Number.isFinite(time)||time>Date.now()||Date.now()-time>300000)return;
-  const {origins=[]}=await chrome.permissions.getAll();
-  const registered=new Set((await chrome.scripting.getRegisteredContentScripts()).map(r=>r.id));
-  for(const pattern of new Set(sites)){
-    if(!origins.includes(pattern)||!/^https?:\/\/[^/*]+\/\*$/.test(pattern))continue;
+// A browser update can drop dynamic registrations while retaining host grants.
+// Save explicit choices independently. A grant alone is never an opt-in.
+function siteId(pattern){
+  if(typeof pattern!=='string'||!/^https?:\/\/[^/*]+\/\*$/.test(pattern))return;
+  try{
     const u=new URL(pattern);
-    if(pattern!==u.protocol+'//'+u.hostname+'/*')continue;
-    const id='page-'+u.protocol.slice(0,-1)+'-'+u.hostname;
-    if(registered.has(id))continue;
-    await chrome.scripting.registerContentScripts([{id,matches:[pattern],js:['core.js','page.js'],runAt:'document_idle'}]);
+    if(pattern===u.protocol+'//'+u.hostname+'/*')return 'page-'+u.protocol.slice(0,-1)+'-'+u.hostname;
+  }catch{}
+}
+async function reconcileSites(change,removed=[]){
+  const [{autoSites,reloadSites},{origins=[]},scripts]=await Promise.all([
+    chrome.storage.local.get(['autoSites','reloadSites']),chrome.permissions.getAll(),
+    chrome.scripting.getRegisteredContentScripts()
+  ]);
+  const granted=p=>siteId(p)&&origins.includes(p)&&!removed.includes(p);
+  const registered=new Set();
+  for(const row of scripts){
+    const p=row.matches?.[0];
+    if(row.matches?.length!==1||row.id!==siteId(p))continue;
+    if(!granted(p)||change?.pattern===p&&!change.on){
+      await chrome.scripting.unregisterContentScripts({ids:[row.id]});
+    }else registered.add(p);
+  }
+  const wanted=new Set(Array.isArray(autoSites)?autoSites.filter(granted):[]);
+  for(const p of registered)wanted.add(p); // migrate pre-1.4.3 registrations
+  if(reloadSites){
+    const {version,sites,time}=reloadSites,age=Date.now()-time;
+    if(version===chrome.runtime.getManifest().version&&Array.isArray(sites)&&
+       Number.isFinite(time)&&age>=0&&age<=300000){
+      for(const p of sites)if(granted(p))wanted.add(p);
+    }
+  }
+  if(change){
+    if(change.on){
+      if(!granted(change.pattern))throw Error('Missing exact site grant');
+      wanted.add(change.pattern);
+    }else wanted.delete(change.pattern);
+  }
+  for(const p of wanted){
+    if(registered.has(p))continue;
+    try{
+      await chrome.scripting.registerContentScripts([{id:siteId(p),matches:[p],js:['core.js','page.js'],runAt:'document_idle',persistAcrossSessions:true}]);
+    }catch(error){
+      if(change?.pattern===p)throw error;
+      // Keep the prior choice for retry without interrupting other sites.
+      console.warn('Could not restore an automatic site');
+    }
+  }
+  if(JSON.stringify(autoSites)!==JSON.stringify([...wanted]))await chrome.storage.local.set({autoSites:[...wanted]});
+  if(reloadSites)await chrome.storage.local.remove('reloadSites');
+  if(change&&!change.on&&!chrome.runtime.getManifest().host_permissions.includes(change.pattern)){
+    await chrome.permissions.remove({origins:[change.pattern]});
   }
 }
-chrome.runtime.onInstalled.addListener(restoreSites);
+// Serialize popup edits, startup and permission revocations across async API calls.
+let siteQueue=Promise.resolve();
+function syncAutoSites(change,removed){
+  const task=siteQueue.then(()=>reconcileSites(change,removed));
+  siteQueue=task.catch(()=>console.warn('Could not synchronize automatic sites'));
+  return task;
+}
+chrome.runtime.onInstalled.addListener(()=>syncAutoSites());
+chrome.runtime.onStartup.addListener(()=>syncAutoSites());
+chrome.permissions.onRemoved.addListener(({origins})=>syncAutoSites(null,origins));
+chrome.runtime.onMessage.addListener((msg,sender,send)=>{
+  if(msg?.type!=='autoSites'||sender.url!==chrome.runtime.getURL('popup.html'))return;
+  const change=msg.change;
+  if(change&&(!siteId(change.pattern)||typeof change.on!=='boolean'))return;
+  syncAutoSites(change).then(()=>send(true),()=>send(false));
+  return true;
+});

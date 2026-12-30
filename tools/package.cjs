@@ -16,7 +16,7 @@ assert.deepEqual(manifest.host_permissions.slice().sort(),[
   'https://api.coinbase.com/*','https://api.coingecko.com/*','https://open.er-api.com/*'
 ]);
 const names=['16.png','20.png','24.png','32.png','48.png','64.png','128.png',
-  'core.js','manifest.json','page.js','popup.css','popup.html','popup.js','worker.js'].sort();
+  'background.js','core.js','manifest.json','page.js','popup.css','popup.html','popup.js','worker.js'].sort();
 assert.deepEqual(fs.readdirSync(ext).sort(),names,'Unexpected extension contents');
 const files={};
 for(const name of [...names,'LICENSE']){

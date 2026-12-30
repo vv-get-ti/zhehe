@@ -510,24 +510,24 @@
     panel.innerHTML=`<style>
       #dock,#undo{--paper:#fff;--ink:#23304a;--border:#1927451a;font:13px/1.45 system-ui,"Microsoft YaHei",sans-serif;direction:ltr;position:absolute;user-select:none}
       @media(prefers-color-scheme:dark){#dock,#undo{--paper:#272b34;--ink:#ecf2ff;--border:#ffffff2b}}
-      #dock{width:42px;height:42px;top:29%;color:var(--ink)}
+      #dock{width:36px;height:36px;top:29%;color:var(--ink)}
       #dock button,#undo button{background:none;color:inherit;cursor:pointer;border:0;padding:0;pointer-events:auto;font:inherit}
       #dock button:focus-visible,#undo button:focus-visible{outline:2px solid #4389ff;outline-offset:-2px}
       #rail,#undo{box-shadow:0 3px 12px #16274b18,0 0 0 1px var(--border);background:var(--paper);border-radius:22px}
-      #dock #ball{position:relative;display:grid;place-items:center;width:100%;height:100%;touch-action:none;border-radius:15px}
-      #ball img{width:32px;height:32px;border-radius:30%;background:var(--paper);box-shadow:0 0 0 2px var(--paper),0 2px 5px #1b345526,0 5px 14px #1b34551f;transition:transform .16s ease}
+      #dock #ball{position:relative;display:grid;place-items:center;width:100%;height:100%;touch-action:none;border-radius:50%}
+      #ball img{width:26px;height:26px;border-radius:50%;background:var(--paper);box-shadow:0 0 0 2px var(--paper),0 2px 5px #1b345526,0 4px 10px #1b34551f;transition:transform .16s ease}
       #ball:hover img{transform:scale(1.055)}
       #ball:active img{transform:scale(.93)}
       #dock.dragging #ball{cursor:grabbing}
       #dock.dragging #ball img{transform:scale(1.06);box-shadow:0 0 0 2px var(--paper),0 5px 16px #142d5740}
-      #dock svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-      #ball svg{display:none;position:absolute;width:13px;height:13px;left:2px;bottom:2px;box-shadow:0 0 0 1.5px var(--paper),0 2px 4px #173b5329;background:#009e74;stroke:white;border-radius:50%;stroke-width:2;padding:1px}
+      #dock svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+      #ball svg{display:none;position:absolute;width:11px;height:11px;left:2px;bottom:2px;box-shadow:0 0 0 1.5px var(--paper),0 2px 4px #173b5329;background:#009e74;stroke:white;border-radius:50%;stroke-width:2;padding:1px}
       #ball[aria-pressed=true] svg{display:block}
-      #rail{position:absolute;top:calc(100% + 5px);left:2px;width:38px;padding:3px 2px;display:flex;flex-direction:column;pointer-events:auto}
+      #rail{position:absolute;top:calc(100% + 5px);left:2px;width:32px;padding:2px;display:flex;flex-direction:column;pointer-events:auto}
       #rail:before{content:"";position:absolute;inset:-6px 0 auto;height:7px;pointer-events:auto}
       .up #rail{bottom:calc(100% + 5px);top:auto;flex-direction:column-reverse}
       .up #rail:before{inset:auto 0 -6px}
-      #rail button{width:34px;height:34px;display:grid;place-items:center;border-radius:50%}
+      #rail button{width:28px;height:28px;display:grid;place-items:center;border-radius:50%}
       #rail button:hover{color:#448bff;background:#658fff14}
       .left #move svg{transform:scaleX(-1)}
       #hint{position:absolute;top:50%;transform:translateY(-50%);right:calc(100% + 7px);padding:6px 10px;border-radius:9px;background:var(--ink);color:var(--paper);white-space:nowrap;font-size:12px}
@@ -570,17 +570,22 @@
         if(intersects(rect,t.r))return t.r;
         if(t.badge&&intersects(rect,t.badge))return t.badge;
       }
+      const checked=new Set();
       for(const dx of [1,w/2,w-1])for(const dy of [1,h/2,h-1]){
         const e=pageElement(x+dx,y+dy);
         if(!e||e===document.body||e===document.documentElement)continue;
+        // Reserve a compact floating toolbar as a whole, including gaps between icons.
+        for(let p=e;p&&p!==document.body&&!checked.has(p);p=p.parentElement){
+          checked.add(p);
+          const pos=getComputedStyle(p).position;
+          if(pos!=='fixed'&&pos!=='sticky')continue;
+          const b=p.getBoundingClientRect();
+          if(b.width>=150||!intersects(rect,b))continue;
+          if(b.height<160||b.height<=Math.min(360,host.clientHeight*.6)&&p.querySelector(interactive))return b;
+        }
         const button=e.closest(interactive);
         if(button)return button.getBoundingClientRect();
-        const style=getComputedStyle(e);
-        if(style.cursor==='pointer')return e.getBoundingClientRect();
-        if(style.position==='fixed'||style.position==='sticky'){
-          const b=e.getBoundingClientRect();
-          if(b.width<150&&b.height<160)return b;
-        }
+        if(getComputedStyle(e).cursor==='pointer')return e.getBoundingClientRect();
       }
       return null;
     }
@@ -607,13 +612,33 @@
       if(below===null)return above;
       return y-above<=below-y?above:below;
     }
-    function position(){
+    let parked,returnTimer;
+    function resetParking(){
+      clearTimeout(returnTimer);returnTimer=0;parked=null;
+    }
+    function position(returnReady=false){
       if(hidden||drag||!host.isConnected)return;
       const box=bounds(),{maxX,maxY}=box;
       // Older installations saved the top offset as a fraction of the full viewport.
       const start=settings.dockRatio==null?(settings.dockY??.29)*host.clientHeight:gap+settings.dockRatio*(maxY-gap);
       const y=Math.max(gap,Math.min(maxY,Math.round(start)));
       const preferred=settings.side==='left';
+      // Keep a safe temporary position through toolbar animations and DOM replacement.
+      // Only return after continuous clearance. Dragging and resizing take priority.
+      const anchor=[preferred,y,maxX,maxY].join('/');
+      if(parked?.anchor===anchor&&!obstacle(parked.x,parked.top,box.w,box.h)){
+        const x=preferred?gap:maxX;
+        const blocked=parked.x===x?obstacle(x,y,box.w,box.h):nearest(x,y,box)===null;
+        if(blocked||root.matches(':hover')||root.querySelector(':focus-visible')){
+          clearTimeout(returnTimer);returnTimer=0;
+          return;
+        }
+        if(!returnReady){
+          if(!returnTimer)returnTimer=setTimeout(()=>{returnTimer=0;position(true)},700);
+          return;
+        }
+      }
+      resetParking();
       if(maxX>=gap&&maxY>=gap)for(const left of [preferred,!preferred]){
         const x=left?gap:maxX,top=nearest(x,y,box);
         if(top===null)continue;
@@ -621,6 +646,7 @@
         root.classList.toggle('left',left);
         el('move').setAttribute('aria-label',left?'移到右侧':'移到左侧');
         root.style.left=x+'px';root.style.top=top+'px';root.hidden=false;
+        if(left!==preferred||top!==y)parked={anchor,x,top};
         return;
       }
       // Both edges contain real controls. Do not steal a click or persist a hidden preference.
@@ -647,17 +673,18 @@
       clearTimeout(delay);
       if(hidden||drag||root.hidden)return;
       const b=root.getBoundingClientRect();
-      const fits=y=>y>=gap&&y+74<=host.clientHeight-gap&&!obstacle(b.left+2,y,38,74);
+      rail.hidden=false;
+      const w=rail.offsetWidth,h=rail.offsetHeight,x=b.left+rail.offsetLeft;
+      const fits=y=>y>=gap&&y+h<=host.clientHeight-gap&&!obstacle(x,y,w,h);
       const below=fits(b.bottom+5);
-      if(below||fits(b.top-79)){
-        root.classList.toggle('up',!below);rail.hidden=false;
-        ball.setAttribute('aria-expanded','true');
-      }
+      rail.hidden=!below&&!fits(b.top-h-5);
+      root.classList.toggle('up',!below);
+      ball.setAttribute('aria-expanded',String(!rail.hidden));
       showHint(ball);
     }
     root.onpointerenter=e=>{clearTimeout(delay);if(e.pointerType!=='touch')delay=setTimeout(open,360)};
-    root.onpointerleave=()=>{clearTimeout(delay);delay=setTimeout(close,180)};
-    root.onfocusout=e=>{if(!root.contains(e.relatedTarget))close()};
+    root.onpointerleave=()=>{clearTimeout(delay);delay=setTimeout(()=>{close();if(parked)position()},180)};
+    root.onfocusout=e=>{if(!root.contains(e.relatedTarget)){close();if(parked)position()}};
     for(const button of root.querySelectorAll('button')){
       button.onfocus=()=>{if(button.matches(':focus-visible')){open();showHint(button)}};
       button.onpointerenter=()=>{if(!rail.hidden)showHint(button)};
@@ -670,7 +697,7 @@
       close();clearTimeout(pausedTimer);pausedTimer=setTimeout(position,80);
     },true);
     function move(left,ratio=settings.dockRatio){
-      close();
+      close();resetParking();
       settings={...settings,side:left?'left':'right'};
       if(ratio!=null)settings.dockRatio=ratio;
       position();
@@ -686,7 +713,7 @@
     ball.onpointermove=e=>{
       if(!drag||drag.id!==e.pointerId)return;
       if(!moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
-      close();moved=true;root.classList.add('dragging');
+      close();resetParking();moved=true;root.classList.add('dragging');
       const {maxX,maxY}=bounds();
       root.style.left=Math.max(gap,Math.min(maxX,e.clientX-drag.dx))+'px';
       root.style.top=Math.max(gap,Math.min(maxY,e.clientY-drag.dy))+'px';
@@ -705,7 +732,7 @@
       hidden=false;clearTimeout(undoTimer);undo.hidden=true;position();
     }
     el('hide').onclick=()=>{
-      close();hidden=root.hidden=true;undo.hidden=false;
+      close();resetParking();hidden=root.hidden=true;undo.hidden=false;
       undoTimer=setTimeout(()=>undo.hidden=true,4500);
     };
     undo.querySelector('button').onclick=restore;
