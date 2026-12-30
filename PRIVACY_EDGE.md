@@ -1,6 +1,6 @@
 # 折合 Zhehe · Microsoft Edge 扩展隐私说明
 
-适用于 Microsoft Edge 版折合 1.4.3。使用旧版的用户可查看 [1.4.2 隐私说明](https://github.com/vv-get-ti/zhehe/blob/4b80b7d10adc5a0c7f203e13b79f528b539433b9/PRIVACY_EDGE.md) 或 [1.3.0 隐私说明](https://github.com/vv-get-ti/zhehe/blob/ab0fadc8b60dfd521640903140b014211889e7b6/PRIVACY_EDGE.md)。
+适用于 Microsoft Edge 版折合 1.4.3 和 1.4.4。使用旧版的用户可查看 [1.4.2 隐私说明](https://github.com/vv-get-ti/zhehe/blob/4b80b7d10adc5a0c7f203e13b79f528b539433b9/PRIVACY_EDGE.md) 或 [1.3.0 隐私说明](https://github.com/vv-get-ti/zhehe/blob/ab0fadc8b60dfd521640903140b014211889e7b6/PRIVACY_EDGE.md)。
 
 折合把网页上的标价或你手动输入的金额换算成你选择的货币，默认使用人民币。价格识别和换算均在你的设备上完成。使用折合无需注册账户。折合不代你下单、付款或进行交易。
 

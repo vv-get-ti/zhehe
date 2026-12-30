@@ -510,28 +510,36 @@
     panel.innerHTML=`<style>
       #dock,#undo{--paper:#fff;--ink:#23304a;--border:#1927451a;font:13px/1.45 system-ui,"Microsoft YaHei",sans-serif;direction:ltr;position:absolute;user-select:none}
       @media(prefers-color-scheme:dark){#dock,#undo{--paper:#272b34;--ink:#ecf2ff;--border:#ffffff2b}}
-      #dock{width:36px;height:36px;top:29%;color:var(--ink)}
+      #dock{width:36px;height:36px;right:0;color:var(--ink)}
+      #dock.left{right:auto;left:0}
       #dock button,#undo button{background:none;color:inherit;cursor:pointer;border:0;padding:0;pointer-events:auto;font:inherit}
       #dock button:focus-visible,#undo button:focus-visible{outline:2px solid #4389ff;outline-offset:-2px}
       #rail,#undo{box-shadow:0 3px 12px #16274b18,0 0 0 1px var(--border);background:var(--paper);border-radius:22px}
-      #dock #ball{position:relative;display:grid;place-items:center;width:100%;height:100%;touch-action:none;border-radius:50%}
-      #ball img{width:26px;height:26px;border-radius:50%;background:var(--paper);box-shadow:0 0 0 2px var(--paper),0 2px 5px #1b345526,0 4px 10px #1b34551f;transition:transform .16s ease}
-      #ball:hover img{transform:scale(1.055)}
-      #ball:active img{transform:scale(.93)}
-      #dock.dragging #ball{cursor:grabbing}
-      #dock.dragging #ball img{transform:scale(1.06);box-shadow:0 0 0 2px var(--paper),0 5px 16px #142d5740}
+      #dock #ball{position:relative;display:grid;place-items:center;width:100%;height:100%;touch-action:none;border-radius:18px 0 0 18px;background:var(--paper);box-shadow:0 2px 8px #1b34551f,0 0 0 1px var(--border)}
+      #dock.left #ball{border-radius:0 18px 18px 0}
+      #dock #ball:hover{box-shadow:0 2px 10px #1b34552e,0 0 0 1px #4389ff66}
+      #ball img{width:26px;height:26px;border-radius:50%}
+      #ball:active img{opacity:.85}
+      #dock.dragging #ball{cursor:grabbing;border-radius:50%}
       #dock svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
       #ball svg{display:none;position:absolute;width:11px;height:11px;left:2px;bottom:2px;box-shadow:0 0 0 1.5px var(--paper),0 2px 4px #173b5329;background:#009e74;stroke:white;border-radius:50%;stroke-width:2;padding:1px}
       #ball[aria-pressed=true] svg{display:block}
+      .left #ball svg{left:auto;right:2px}
       #rail{position:absolute;top:calc(100% + 5px);left:2px;width:32px;padding:2px;display:flex;flex-direction:column;pointer-events:auto}
       #rail:before{content:"";position:absolute;inset:-6px 0 auto;height:7px;pointer-events:auto}
       .up #rail{bottom:calc(100% + 5px);top:auto;flex-direction:column-reverse}
       .up #rail:before{inset:auto 0 -6px}
+      .inward #rail{top:2px;left:auto;right:calc(100% + 5px);width:max-content;flex-direction:row-reverse}
+      .inward #rail:before{inset:0 -6px 0 auto;width:7px;height:auto}
+      .left.inward #rail{left:calc(100% + 5px);right:auto;flex-direction:row}
+      .left.inward #rail:before{inset:0 auto 0 -6px}
       #rail button{width:28px;height:28px;display:grid;place-items:center;border-radius:50%}
       #rail button:hover{color:#448bff;background:#658fff14}
       .left #move svg{transform:scaleX(-1)}
       #hint{position:absolute;top:50%;transform:translateY(-50%);right:calc(100% + 7px);padding:6px 10px;border-radius:9px;background:var(--ink);color:var(--paper);white-space:nowrap;font-size:12px}
       .left #hint{right:auto;left:calc(100% + 7px)}
+      .inward #hint{right:calc(100% + 72px)}
+      .left.inward #hint{right:auto;left:calc(100% + 72px)}
       #undo{bottom:18px;left:50%;transform:translateX(-50%);padding:7px 14px;white-space:nowrap;background:var(--ink);color:var(--paper)}
       #undo button{margin-left:14px;padding:4px;text-decoration:underline;text-underline-offset:3px}
       #dock[hidden],#rail[hidden],#undo[hidden]{display:none}
@@ -539,7 +547,6 @@
         #rail,#ball[aria-pressed=true] svg{animation:appear .16s ease-out}
         @keyframes appear{from{transform:scale(.9);opacity:0}}
       }
-      @media(prefers-reduced-motion:reduce){#ball img{transition:none}}
       @media print{#dock,#undo{display:none}}
     </style>
     <div id="dock" hidden>
@@ -592,7 +599,7 @@
     function bounds(){
       const css=getComputedStyle(root);
       const w=parseFloat(css.width),h=parseFloat(css.height);
-      return {w,h,maxX:host.clientWidth-w-gap,maxY:host.clientHeight-h-gap};
+      return {w,h,maxX:host.clientWidth-w,maxY:host.clientHeight-h-gap};
     }
     // Move past the actual obstruction in each direction. A fixed stride misses narrow gaps.
     function nearest(x,y,{w,h,maxY}){
@@ -612,41 +619,26 @@
       if(below===null)return above;
       return y-above<=below-y?above:below;
     }
-    let parked,returnTimer;
-    function resetParking(){
-      clearTimeout(returnTimer);returnTimer=0;parked=null;
-    }
-    function position(returnReady=false){
+    // Pick a free spot once. Page mutations (including hover-triggered tools),
+    // scrolling and rate refreshes must never move an already visible target.
+    let pin;
+    function position(){
       if(hidden||drag||!host.isConnected)return;
+      const preferred=settings.side==='left';
+      const key=[preferred,settings.dockRatio,settings.dockY].join('/');
+      if(pin?.key===key&&!root.hidden)return;
       const box=bounds(),{maxX,maxY}=box;
       // Older installations saved the top offset as a fraction of the full viewport.
       const start=settings.dockRatio==null?(settings.dockY??.29)*host.clientHeight:gap+settings.dockRatio*(maxY-gap);
       const y=Math.max(gap,Math.min(maxY,Math.round(start)));
-      const preferred=settings.side==='left';
-      // Keep a safe temporary position through toolbar animations and DOM replacement.
-      // Only return after continuous clearance. Dragging and resizing take priority.
-      const anchor=[preferred,y,maxX,maxY].join('/');
-      if(parked?.anchor===anchor&&!obstacle(parked.x,parked.top,box.w,box.h)){
-        const x=preferred?gap:maxX;
-        const blocked=parked.x===x?obstacle(x,y,box.w,box.h):nearest(x,y,box)===null;
-        if(blocked||root.matches(':hover')||root.querySelector(':focus-visible')){
-          clearTimeout(returnTimer);returnTimer=0;
-          return;
-        }
-        if(!returnReady){
-          if(!returnTimer)returnTimer=setTimeout(()=>{returnTimer=0;position(true)},700);
-          return;
-        }
-      }
-      resetParking();
-      if(maxX>=gap&&maxY>=gap)for(const left of [preferred,!preferred]){
-        const x=left?gap:maxX,top=nearest(x,y,box);
+      if(maxX>=0&&maxY>=gap)for(const left of [preferred,!preferred]){
+        const top=nearest(left?0:maxX,y,box);
         if(top===null)continue;
-        if(root.style.top!==top+'px'||root.style.left!==x+'px')close();
+        close();
         root.classList.toggle('left',left);
         el('move').setAttribute('aria-label',left?'移到右侧':'移到左侧');
-        root.style.left=x+'px';root.style.top=top+'px';root.hidden=false;
-        if(left!==preferred||top!==y)parked={anchor,x,top};
+        root.style.left='';root.style.top=top+'px';root.hidden=false;
+        pin={key,maxY};
         return;
       }
       // Both edges contain real controls. Do not steal a click or persist a hidden preference.
@@ -655,7 +647,8 @@
     function render(){
       ball.setAttribute('aria-pressed',String(active));
       if(!rail.hidden)showHint(ball);
-      position();
+      // Let the first price scan finish before choosing a spot.
+      if(!active||!root.hidden)position();
     }
     function close(){
       clearTimeout(delay);rail.hidden=hint.hidden=true;
@@ -673,31 +666,39 @@
       clearTimeout(delay);
       if(hidden||drag||root.hidden)return;
       const b=root.getBoundingClientRect();
+      root.classList.remove('inward','up');
       rail.hidden=false;
       const w=rail.offsetWidth,h=rail.offsetHeight,x=b.left+rail.offsetLeft;
       const fits=y=>y>=gap&&y+h<=host.clientHeight-gap&&!obstacle(x,y,w,h);
       const below=fits(b.bottom+5);
-      rail.hidden=!below&&!fits(b.top-h-5);
-      root.classList.toggle('up',!below);
+      if(!below){
+        if(fits(b.top-h-5))root.classList.add('up');
+        else if(host.clientWidth>=b.width+5+h)root.classList.add('inward');
+        else rail.hidden=true;
+      }
       ball.setAttribute('aria-expanded',String(!rail.hidden));
       showHint(ball);
     }
     root.onpointerenter=e=>{clearTimeout(delay);if(e.pointerType!=='touch')delay=setTimeout(open,360)};
-    root.onpointerleave=()=>{clearTimeout(delay);delay=setTimeout(()=>{close();if(parked)position()},180)};
-    root.onfocusout=e=>{if(!root.contains(e.relatedTarget)){close();if(parked)position()}};
+    root.onpointerleave=()=>{clearTimeout(delay);delay=setTimeout(close,180)};
+    root.onfocusout=e=>{if(!root.contains(e.relatedTarget))close()};
     for(const button of root.querySelectorAll('button')){
       button.onfocus=()=>{if(button.matches(':focus-visible')){open();showHint(button)}};
       button.onpointerenter=()=>{if(!rail.hidden)showHint(button)};
     }
     window.addEventListener('keydown',e=>{if(e.key==='Escape')close()},true);
-    new ResizeObserver(()=>{close();position()}).observe(host);
+    new ResizeObserver(()=>{
+      if(!pin&&active&&frame)return;
+      if(pin&&pin.maxY!==bounds().maxY)pin=null;
+      close();position();
+    }).observe(host);
     let pausedTimer;
     window.addEventListener('scroll',()=>{
       if(active)return;
       close();clearTimeout(pausedTimer);pausedTimer=setTimeout(position,80);
     },true);
     function move(left,ratio=settings.dockRatio){
-      close();resetParking();
+      close();pin=null;
       settings={...settings,side:left?'left':'right'};
       if(ratio!=null)settings.dockRatio=ratio;
       position();
@@ -713,9 +714,9 @@
     ball.onpointermove=e=>{
       if(!drag||drag.id!==e.pointerId)return;
       if(!moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5)return;
-      close();resetParking();moved=true;root.classList.add('dragging');
+      close();pin=null;moved=true;root.classList.add('dragging');
       const {maxX,maxY}=bounds();
-      root.style.left=Math.max(gap,Math.min(maxX,e.clientX-drag.dx))+'px';
+      root.style.left=Math.max(0,Math.min(maxX,e.clientX-drag.dx))+'px';
       root.style.top=Math.max(gap,Math.min(maxY,e.clientY-drag.dy))+'px';
     };
     ball.onpointerup=ball.onpointercancel=ball.onlostpointercapture=e=>{
@@ -732,7 +733,7 @@
       hidden=false;clearTimeout(undoTimer);undo.hidden=true;position();
     }
     el('hide').onclick=()=>{
-      close();resetParking();hidden=root.hidden=true;undo.hidden=false;
+      close();pin=null;hidden=root.hidden=true;undo.hidden=false;
       undoTimer=setTimeout(()=>undo.hidden=true,4500);
     };
     undo.querySelector('button').onclick=restore;

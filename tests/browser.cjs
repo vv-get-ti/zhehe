@@ -132,14 +132,14 @@ fs.mkdirSync(out,{recursive:true});
       document.body.append(blocker);
     },moved.y);
     await sleep(500);
-    assert(Math.abs((await part('#ball')).y-moved.y)>42);
+    assert.deepEqual(await part('#ball'),moved,'late price and button must not displace the pinned icon');
     assert.equal((await send({type:'state'})).hits.length,18);
     await page.evaluate(()=>document.getElementById('blocker').remove());
     await sleep(400);
     await hoverBall();await point('#hide',true);
     const hidden=await openPanel();await hidden.locator('#restore').click();await hidden.close();
     assert((await part('#ball')).visible);
-    console.log('PASS floating controls, pause, undo, move, drag, avoidance and restore');
+    console.log('PASS floating controls, pause, undo, move, drag, pinning and restore');
     await page.evaluate(()=>{
       const slot=document.createElement('div');
       slot.id='clip';slot.style='position:fixed;left:10px;top:10px;width:30px;overflow:hidden;height:20px';

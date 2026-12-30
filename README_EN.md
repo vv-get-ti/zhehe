@@ -44,7 +44,7 @@ Zhehe lets you set separate rates for USD and USDT based on what you paid for ea
 
 Use desktop Chrome 114 or later. The extension interface is in Simplified Chinese.
 
-1. Download [zhehe-1.4.3.zip](https://github.com/vv-get-ti/zhehe/releases/download/v1.4.3/zhehe-1.4.3.zip) and extract it to a folder you plan to keep. If you have the source code, use the [extension](extension/) folder directly.
+1. Download [zhehe-1.4.4.zip](https://github.com/vv-get-ti/zhehe/releases/download/v1.4.4/zhehe-1.4.4.zip) and extract it to a folder you plan to keep. If you have the source code, use the [extension](extension/) folder directly.
 2. Open `chrome://extensions` and turn on **Developer mode** in the upper right.
 3. Click **Load unpacked** and select the folder that directly contains `manifest.json`.
 

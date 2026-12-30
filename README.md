@@ -44,7 +44,7 @@
 
 适用于桌面版 Chrome 114 及以上版本。
 
-1. 下载 [zhehe-1.4.3.zip](https://github.com/vv-get-ti/zhehe/releases/download/v1.4.3/zhehe-1.4.3.zip)，解压到长期保留的文件夹。如果已下载仓库源码，可直接使用 [extension](extension/) 文件夹。
+1. 下载 [zhehe-1.4.4.zip](https://github.com/vv-get-ti/zhehe/releases/download/v1.4.4/zhehe-1.4.4.zip)，解压到长期保留的文件夹。如果已下载仓库源码，可直接使用 [extension](extension/) 文件夹。
 2. 在 Chrome 地址栏输入 `chrome://extensions`，开启右上角的「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的文件夹。
 

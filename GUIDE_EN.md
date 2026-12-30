@@ -7,7 +7,7 @@
 
 ## View converted prices
 
-This guide covers Zhehe 1.4.3. The interface is in Simplified Chinese and the default target currency is CNY.
+This guide covers Zhehe 1.4.4. The interface is in Simplified Chinese.
 
 Open a page with foreign prices and press `Alt+Shift+Y`, or click **折合** in the Chrome toolbar and turn on **网页换算** (enable conversion).
 
@@ -19,9 +19,9 @@ To show conversions only on hover, click the gear in the upper right of the popu
 
 ### Move or hide the floating icon
 
-Drag the icon to reposition it. Hover over it to move it to the other side of the page or hide it. To bring it back, click **折合** in the toolbar and select **显示浮球** (show floating icon).
+Drag the icon and release it to snap it to the nearest edge. Hover over it to switch sides or hide it. To bring it back, click **折合** in the toolbar and select **显示浮球** (show floating icon).
 
-The icon moves aside for floating toolbars and prices. It returns once its original spot stays clear and you finish using the controls. If neither edge has space, use the browser toolbar to toggle conversion.
+When the icon first appears, it avoids existing toolbars and prices. It stays in place when you scroll, open a sidebar or hover over it. If neither edge has space, use the browser toolbar to toggle conversion.
 
 Hiding the icon leaves the labels in place. To turn off conversion, press `Alt+Shift+Y` again.
 
