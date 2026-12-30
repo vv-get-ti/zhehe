@@ -43,13 +43,17 @@ const ext=path.resolve(__dirname,'../extension');
       }});
       return {hits,tags:result};
     },id);
-    async function check(amount,value){
+    async function until(ready){
       let state;
       for(let i=0;i<30;i++){
         state=await read();
-        if(state.hits.some(x=>x.amount===amount))break;
+        if(ready(state))return state;
         await page.waitForTimeout(80);
       }
+      assert.fail('Checkout did not settle: '+JSON.stringify(state));
+    }
+    async function check(amount,value){
+      const state=await until(s=>s.hits.some(x=>x.amount===amount));
       assert.deepEqual(state.hits,[{code:'USDT',amount:6.5},{code:'USDT',amount},{code:'USD',amount:7.5}]);
       const matches=state.tags.filter(t=>t.text==='≈ ¥'+value+' *');
       assert.equal(matches.length,1,JSON.stringify(state.tags));
@@ -206,7 +210,7 @@ const ext=path.resolve(__dirname,'../extension');
     assert.deepEqual(routed.hits,[{code:'JPY',amount:15273},{code:'JPY',amount:2000}]);
     assert.deepEqual(routed.tags.map(t=>t.text),['≈ ¥763.65 *','≈ ¥100.00 *']);
     await sw.evaluate(()=>chrome.storage.local.set({settings:{target:'JPY',manual:{JPY:0.05,USD:7}}}));
-    assert.deepEqual((await read()).hits,[{code:'CNY',amount:500}]);
+    assert.deepEqual((await until(s=>s.hits.some(h=>h.code==='CNY'))).hits,[{code:'CNY',amount:500}]);
     console.log('PASS labelled yen and yuan, no guessing across controls or ambiguous symbols');
     await sw.evaluate(()=>chrome.storage.local.set({settings:{manual:{USD:7}}}));
     await page.evaluate(()=>{
@@ -273,10 +277,17 @@ const ext=path.resolve(__dirname,'../extension');
     await page.locator('td button').first().click();
     assert.equal(await page.locator('td button:focus').count(),1);
     await page.locator('td strong').first().evaluate(el=>el.textContent='8.30 USDT');
-    assert.equal((await read()).tags[1].text,'≈ ¥55.28');
+    const edited=await read();
+    assert.equal(edited.tags[1].text,'≈ ¥55.28');
+    assert.equal(edited.tags.length,6);
+    // A storage write can finish before the content script paints the next frame.
     await sw.evaluate(()=>chrome.storage.local.set({settings:{hover:true}}));
-    assert.equal((await read()).tags.length,0);
+    const hover=await until(s=>s.tags.length===0);
+    assert.deepEqual(hover.hits,edited.hits);
+    assert.deepEqual(hover.tags,[]);
     await sw.evaluate(()=>chrome.storage.local.set({settings:{}}));
+    const restored=await until(s=>s.tags.length===edited.tags.length);
+    assert.deepEqual(restored,edited);
     await page.evaluate(()=>{
       document.querySelector('main').innerHTML=`
         <table><tr><td style="width:190px"><button><strong>3.94 USDT</strong></button><button>编辑</button></td></tr></table>
