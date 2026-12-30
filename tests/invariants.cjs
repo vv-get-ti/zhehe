@@ -23,6 +23,15 @@ const samples=[
     await page.route(url,r=>r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><style>div{height:42px;font:14px system-ui}</style>'+
       samples.map(([html],i)=>'<div id="r'+i+'">'+html+'</div>').join('')}));
     await page.goto(url);
+    // The extension deliberately filters off-screen prices. Fit the complete
+    // fixture before injection, even when a runner uses different font metrics.
+    const height=await page.evaluate(()=>document.documentElement.scrollHeight);
+    await page.setViewportSize({width:960,height});
+    const visibleRows=await page.locator('body > div').evaluateAll(rows=>rows.filter(row=>{
+      const b=row.getBoundingClientRect();
+      return b.height>0&&b.top>=0&&b.bottom<=innerHeight;
+    }).length);
+    assert.equal(visibleRows,samples.length,'every price fixture must fit inside the viewport');
     const id=await sw.evaluate(async url=>{
       const [tab]=await chrome.tabs.query({url});
       await chrome.storage.local.set({attempt:Date.now(),settings:{manual:{USDT:6.66,USD:7,EUR:8}}});
