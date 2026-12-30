@@ -7,11 +7,17 @@
 
 ## View converted prices
 
-This guide covers Zhehe 1.4.4. The interface is in Simplified Chinese.
+This guide covers Zhehe 1.4.6. The interface is in Simplified Chinese.
+
+The calculator accepts decimal commas and grouped prices such as `1 234,56`, `1.234,56` and `1,234.56`. A comma in `1,234` groups thousands. In dense views, Zhehe attempts direct placement for up to 512 quoted amounts. Additional prices remain available on hover and in the price picker.
+
+If an authorized site's automatic script failed to register, open settings and choose **重试** (retry) or **移除** (remove). Save unfinished forms before reloading an outdated extension or refreshing a page.
 
 Open a page with foreign prices and press `Alt+Shift+Y`, or click **折合** in the Chrome toolbar and turn on **网页换算** (enable conversion).
 
 Select the currency beside **网页换算** to set the target for all websites. Search by Chinese name, code or symbol, such as `JPY`. Each price is converted separately. Prices already in the target currency are skipped. Choosing a currency alone leaves conversion off if it was off.
+
+In a price table, Zhehe tries to show the conversion below the original price in the same cell. If a price is a button or link, Zhehe can also use free space in the surrounding cell, row or card. You can still click the original price.
 
 When there is too little space for a label, Zhehe adds a dotted underline to the original price. Hover over the price to see the converted amount, the rate source and the time of the last update. Press `Esc` to dismiss the details.
 

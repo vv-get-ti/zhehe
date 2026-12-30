@@ -1,15 +1,15 @@
 {
   "name": "zhehe",
-  "version": "1.4.4",
+  "version": "1.4.6",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "test": "node tests/core.cjs && node tests/rates.cjs && node tests/checkout.cjs && node tests/browser.cjs && node tests/dock.cjs",
+    "test": "node tests/core.cjs && node tests/rates.cjs && node tests/invariants.cjs && node tests/volume.cjs && node tests/checkout.cjs && node tests/layout.cjs && node tests/browser.cjs && node tests/dock.cjs",
     "test:live": "node tests/live.cjs",
-    "build": "node tools/package.cjs"
+    "build": "node tools/package.cjs && node tools/verify-package.cjs"
   },
   "devDependencies": {
     "fflate": "0.8.2",

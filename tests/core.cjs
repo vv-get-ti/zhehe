@@ -2,6 +2,15 @@ const assert=require('node:assert/strict');
 require('../extension/core.js');
 const {scan,total,quote,yuan}=CnyCore;
 const fixtures=[
+  ['1 92 USD',''],['USD +1','USD:1'],['USDT 0.001 ‰',''],
+  ['10 USD - $20','USD:10 USD:20'],['USD 1 − 2 USDT','USD:1 USDT:-2'],
+  ['− 0.09 USDT','USDT:-0.09'],['- $100','USD:-100'],['USD - 3.94','USD:-3.94'],
+  ['－０.０９ USDT','USDT:-0.09'],['+ 3.94 USDT','USDT:3.94'],
+  ['10 USD -20 USD','USD:10 USD:-20'],['10 USD − 20 USD','USD:10 USD:-20'],
+  ['$10 - $20','USD:10 USD:20'],['10 USD - 20 USD','USD:10 USD:20'],
+  ['$10-$20','USD:10 USD:20'],['USD 10 – USD 20','USD:10 USD:20'],
+  ['USDT 10％ / USD 10 % / 25 EUR％ / USD 5‰',''],
+  ['1 200,50 EUR','EUR:1200.5'],['12,50 EUR','EUR:12.5'],
   ['CLP CL$86,365','CLP:86365'],['CL$86,365','CLP:86365'],
   ['CLPCL$86,365','CLP:86365'],['CL$86.365','CLP:86365'],['CL$1.234.567','CLP:1234567'],
   ['CLP 86.365 / USD 86.365','CLP:86.365 USD:86.365'],
@@ -49,6 +58,19 @@ assert.deepEqual(scan(s).map(t=>s.slice(t.start,t.end)),['86365.00 CLP','$84.94'
 assert.equal(yuan(0),'¥0.00');
 assert.equal(yuan(0.0038),'< ¥0.01');
 const {convert}=CnyCore;
+const {normalizeAmount,manualRate}=CnyCore;
+for(const [v,expected] of [['1.000000000000000000','1'],['-0.00','0'],['− 12,50','-12.5'],
+  ['1,234.56','1234.56'],['1.234,56','1234.56'],['1 234,56','1234.56'],['+001.2','1.2'],
+  ['.99','0.99'],['1.000000000000000001','1.000000000000000001'],['1,234','1234']]){
+  assert.equal(normalizeAmount(v),expected,v);
+  assert.equal(normalizeAmount(expected),expected,v);
+}
+for(const v of ['','1 92','1,23,456','0.0000000000000000001','1e3','3.4.5','--1','+-1','10％'])assert.equal(normalizeAmount(v),null,v);
+for(const v of [0,-1,10000,1e-9,'1.123456789',Infinity])assert.equal(manualRate(v,'CNY'),null);
+assert.equal(manualRate('0.00000001','CNY'),1e-8);
+assert.equal(manualRate('10000','JPY'),10000);
+assert.equal(manualRate('10000000000','JPY'),null);
+assert.equal(quote('USD',{USD:{rate:7,time:Date.now()+86400000}},{}),null);
 const {pairQuote,exchange,targetFor}=CnyCore;
 const snapshot={USD:{rate:7,time:Date.now()},JPY:{rate:.05,time:Date.now()},EUR:{rate:8,time:Date.now()}};
 assert.equal(targetFor({target:'???'}),'CNY');
@@ -62,6 +84,12 @@ assert.equal(exchange('700',pairQuote('CNY','USD',snapshot,{})).text,'US$100.00'
 assert.deepEqual(convert('-0.0000001',1,'USDT'),{text:'> -USDT 0.000001',copy:''});
 assert.equal(convert('1.2345675',1,'USDC').copy,'1.234568');
 assert.equal(pairQuote('JPY','JPY',snapshot,{}),null);
+for(const code of ['USD','EUR']){
+  const expired={...snapshot,[code]:{rate:1,time:Date.now()-86401000}};
+  assert.equal(pairQuote('USD','EUR',expired,{}),null);
+  assert.equal(pairQuote('EUR','USD',expired,{}),null);
+  assert.equal(exchange('8',pairQuote('EUR','USD',expired,{pairs:{'USD/EUR':.8}})).copy,'10.00');
+}
 assert.equal(exchange('0.025',pairQuote('CNY','JPY',snapshot,{})).copy,'');
 assert.equal(exchange('999999999999.999999999999999999',pairQuote('CNY','JPY',snapshot,{})).copy,'20000000000000');
 assert.equal(exchange('1.005',pairQuote('USD','EUR',{...snapshot,USD:{rate:8,time:Date.now()}},{})).copy,'1.01');

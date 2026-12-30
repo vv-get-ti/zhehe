@@ -6,14 +6,29 @@
   const unit = [...codes,...Object.keys(symbols).filter(x=>x!=='U'),'$', '＄'].sort((a,b)=>b.length-a.length).map(x=>x.replaceAll('$','\\$')).join('|');
   // Keep an explicit code and its compatible symbol in one price range.
   // Bare yen signs remain ambiguous. A site's dollar preference applies only to bare $.
-  const dollars='USD[TC]?|CAD|AUD|NZD|HKD|TWD|MXN|SGD|CLP|ARS|COP|BRL';
+  const dollarCodes=['USD','CAD','AUD','HKD','TWD','MXN','SGD','NZD','CLP','BRL','ARS','COP'];
+  const dollars=['USDT','USDC',...dollarCodes].join('|');
   const qualified=[
     ...Object.entries(symbols).filter(([s])=>/\p{Sc}/u.test(s)).map(([s,c])=>c+'\\s*'+s.replaceAll('$','\\$')),
     '(?:JPY|CNY|RMB|人民币|日元|日圆)\\s*[¥￥]','(?:'+dollars+')\\s*[$＄]'
   ].join('|');
-  const prefix = new RegExp('(?<![a-z0-9_])([+−-]?)('+qualified+'|'+unit+')\\s*([−-]?)('+num+')(?![\\da-z_]|[.,]\\d|\\s*%)','gi');
+  const sign='([+−-][^\\S\\r\\n]*|)';
+  const prefix = new RegExp('(?<![a-z0-9_])'+sign+'('+qualified+'|'+unit+')\\s*'+sign+'('+num+')(?![\\da-z_]|[.,]\\d|\\s*[%％‰])','gi');
   const dollarSuffix=new RegExp('^\\s*('+dollars+')\\b','i');
-  const suffix = new RegExp('(?<![a-z0-9_.,])([+−-]?)('+num+')\\s*('+unit+'|U)(?![a-z0-9_])','gi');
+  const suffix = new RegExp('(?<![a-z0-9_.,])'+sign+'('+num+')\\s*('+unit+'|U)(?![a-z0-9_])','gi');
+  // Only fold one-to-one characters so source offsets still address the DOM.
+  const fold=s=>s.replace(/[０-９＋－，．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0));
+  const numeric=new RegExp('^(?:'+num+'|\\d+\\.)$');
+  function normalizeAmount(value){
+    const raw=fold(String(value).trim());
+    const n=raw.replace(/^[+−-][^\S\r\n]*/,'');
+    if(!numeric.test(n))return null;
+    const decimal=parseNumber(n);
+    if(!validAmount(decimal))return null;
+    const [integer,fraction='']=decimal.split('.');
+    const whole=integer.replace(/^0+/,'')||'0',part=fraction.replace(/0+$/,'');
+    return (/^[−-]/.test(raw)&&(whole!=='0'||part)?'-':'')+whole+(part?'.'+part:'');
+  }
   function parseNumber(raw) {
     let s=raw.replace(/[\s]/g,'');
     if (/\.\d{3},/.test(s)) s=s.replaceAll('.','').replace(',','.');
@@ -24,21 +39,28 @@
   function scan(text, dollar='USD', target='CNY') {
     const out=[];
     function insert(m,unit,raw,sign,offset=0) {
+      // A spaced ASCII dash after another amount separates range endpoints.
+      const before=end=>end<=m.index&&!text.slice(end,m.index).trim();
+      if(!offset&&/^-\s/.test(m[1])&&(out.some(a=>before(a.end))||
+         trailing.some(s=>before(s.index+s[0].length)))){
+        offset=m[1].length;sign=sign.slice(offset);
+      }
       const start=m.index+offset, end=m.index+m[0].length;
       if(out.some(a=>start<a.end && end>a.start)) return;
       if (/^U$/i.test(unit) && (unit!=='U'||text[end]==='盘')) return;
       if (/^(TRY|MAD|PEN|COP|ALL)$/i.test(unit)&&unit!==unit.toUpperCase()) return;
       if(/^rp$/i.test(unit)&&unit!=='Rp')return;
       const code=/^[$＄]$/.test(unit)?dollar:symbols[unit.toUpperCase()]||unit.toUpperCase();
-      const decimal=(/[−-]/.test(sign)?'-':'')+parseNumber(raw);
+      const decimal=normalizeAmount(sign+raw);
+      if(decimal===null)return;
       const amount=Number(decimal);
       if (!codes.includes(code)||!Number.isFinite(amount)||!validAmount(decimal)) return;
-      if (/^\s*(?:万|亿|千|百|[kmb]\b|%)/i.test(text.slice(end))) return;
+      if (/^\s*(?:万|亿|千|百|[kmb]\b|[%％‰])/i.test(text.slice(end))) return;
       out.push({code,amount,decimal,start,end,raw:text.slice(start,end)});
     }
     // Chilean local prices group thousands with dots. Preserve source offsets
     // and leave decimal points alone in generic ISO amounts and other currencies.
-    const normalized=text.replace(/(?<![a-z0-9_])(?:CLP\s*)?CL\$\s*[1-9]\d{0,2}(?:\.\d{3})+(?!\d|[.,]\d)/gi,
+    const normalized=fold(text).replace(/(?<![a-z0-9_])(?:CLP\s*)?CL\$\s*[1-9]\d{0,2}(?:\.\d{3})+(?!\d|[.,]\d)/gi,
       s=>s.replaceAll('.',','));
     const trailing=Array.from(normalized.matchAll(suffix));
     for(const m of normalized.matchAll(prefix)) {
@@ -46,7 +68,7 @@
       const previousEnd=out.at(-1)?.end??0;
       // "20 USD 19.80 USDT" contains a spurious middle prefix "USD 19.80".
       if(trailing.some((s,i)=>s.index>=previousEnd&&s.index<m.index&&s.index+s[0].length===m.index+m[1].length+m[2].length
-        &&trailing[i+1]?.index===m.index+m[0].length-m[4].length))continue;
+        &&trailing[i+1]?.index===m.index+m[0].length-m[4].length-m[3].length))continue;
       const explicit=/^[$＄]$/.test(m[2]) && dollarSuffix.exec(text.slice(m.index+m[0].length));
       if(explicit) m[0]+=explicit[0];
       const pair=/^(USD[TC]|[a-z]{3}|人民币|日元|日圆)\s*([a-z]{0,2}\p{Sc})$/iu.exec(m[2]);
@@ -57,6 +79,8 @@
       }else insert(m,explicit?.[1]||pair?.[1]||m[2],m[4],m[1]+m[3]);
     }
     for(const m of trailing){
+      // Do not silently take only the tail of a broken thousands group.
+      if(!m[1]&&/^\s*\d[\d., ]*\s+$/.test(normalized.slice(0,m.index)))continue;
       // A plan number before a price ("Pro 100 920 USDT") is not a thousands group.
       if(/^\d{1,3} /.test(m[2])&&/\b(?:pro|plus|max|ultra|plan|model)\s+$/i.test(text.slice(0,m.index))){
         const offset=m[2].indexOf(' ')+1;
@@ -67,12 +91,24 @@
     }
     return out.sort((a,b)=>a.start-b.start).filter(a=>a.code!==target);
   }
+  const rateLimit=to=>to==='CNY'?10000:1e10;
+  function manualRate(value,to){
+    const raw=typeof value==='number'?value.toFixed(8):String(value).trim();
+    if(!/^(?:\d+(?:\.\d{0,8})?|\.\d{1,8})$/.test(raw))return null;
+    const n=Number(raw);
+    if(!(n>0&&n<rateLimit(to))||n!==Number(value))return null;
+    return normalizeAmount(n.toFixed(8))===normalizeAmount(raw)?n:null;
+  }
+  function usable(q,now=Date.now()){
+    return !!q&&Number.isFinite(q.rate)&&q.rate>0&&Number.isFinite(q.time)&&q.time>0&&
+      q.time<=now+300000&&now-q.time<=(q.daily?72*3600000:86400000);
+  }
   function quote(code,book,settings) {
     if (code==='CNY') return {rate:1,label:'人民币'};
-    const manual=Number(settings?.manual?.[code]);
-    if (manual>0&&manual<10000) return {rate:manual,label:'我的买入价'};
+    const manual=manualRate(settings?.manual?.[code],'CNY');
+    if (manual) return {rate:manual,label:'我的买入价'};
     const q=book?.[code];
-    if (!q || !Number.isFinite(q.rate)||q.rate<=0||!Number.isFinite(q.time)||Date.now()-q.time>(q.daily?72*3600000:86400000)) return null;
+    if (!usable(q)) return null;
     const stale=!!q.failed||Date.now()-q.time>(q.daily?36*3600000:600000);
     return {...q,stale,label:(stale?'上次更新 ':'')+q.source+' '+new Date(q.time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})};
   }
@@ -80,10 +116,9 @@
   // remain the common basis unless this exact cross pair has its own rate.
   function pairQuote(from,to,book,settings={}){
     if(!codes.includes(from)||!codes.includes(to)||from===to)return null;
-    const direct=settings.pairs?.[from+'/'+to],inverse=settings.pairs?.[to+'/'+from];
-    const manual=n=>Number.isFinite(n)&&n>0&&n<1e10;
-    if(![from,to].includes('CNY')&&(manual(direct)||manual(inverse))){
-      const numerator=manual(direct)?direct:1,denominator=manual(direct)?1:inverse;
+    const direct=manualRate(settings.pairs?.[from+'/'+to],to),inverse=manualRate(settings.pairs?.[to+'/'+from],from);
+    if(![from,to].includes('CNY')&&(direct||inverse)){
+      const numerator=direct||1,denominator=direct?1:inverse;
       return {from,to,numerator,denominator,rate:numerator/denominator,custom:true,label:'自定义汇率'};
     }
     const a=quote(from,book,settings),b=quote(to,book,settings);
@@ -135,5 +170,5 @@
   const names=new Intl.DisplayNames('zh-CN',{type:'currency'});
   const currencyName=c=>({USDT:'泰达币',USDC:'美元稳定币'}[c]||names.of(c));
   const unitRate=(code,q)=>'1 '+code+' ≈ '+mark(q.to||'CNY')+Number(q.rate.toPrecision(8));
-  globalThis.CnyCore={codes,symbols,mark,scan,quote,total,yuan,currencyName,unitRate,validAmount,convert,targetFor,pairQuote,exchange};
+  globalThis.CnyCore={release:'1.4.6',codes,dollarCodes,symbols,mark,scan,quote,total,yuan,currencyName,unitRate,validAmount,normalizeAmount,rateLimit,manualRate,usable,convert,targetFor,pairQuote,exchange};
 })();

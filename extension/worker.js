@@ -1,5 +1,5 @@
 importScripts('core.js');
-const {codes}=CnyCore;
+const {codes,usable}=CnyCore;
 const api='https://api.coinbase.com/v2/exchange-rates?currency=USD';
 const daily='https://open.er-api.com/v6/latest/USD';
 const coins='https://api.coingecko.com/api/v3/simple/price?ids=tether,usd-coin&vs_currencies=cny&include_last_updated_at=true';
@@ -40,7 +40,7 @@ async function dailyRates(){
 }
 async function update(force){
   const {book={},attempt=0}=await chrome.storage.local.get(['book','attempt']);
-  if(!force&&Date.now()-attempt<60000) return book;
+  if(!force&&attempt<=Date.now()&&Date.now()-attempt<60000) return book;
   let fresh={};
   try{
     const {data}=await json(api);
@@ -55,16 +55,66 @@ async function update(force){
     }
   }));
   await Promise.allSettled(tasks);
-  for(const [code,q] of Object.entries(book)){
-    q.failed=!fresh[code]||(!q.daily&&fresh[code].daily===true);
+  const now=Date.now();
+  for(const code of codes){
+    const old=book[code],next=fresh[code];
+    // A dated fallback cannot roll spot prices back. Daily fiat prices have
+    // their own cadence and only take over after the spot grace period.
+    const replace=usable(next,now)&&!(next.daily&&['USDT','USDC'].includes(code))&&
+      (!usable(old,now)||(!!old.daily===!!next.daily?next.time>=old.time:
+        !next.daily||now-old.time>600000));
+    if(replace)book[code]=next;
+    else if(old&&typeof old==='object')old.failed=true;
   }
-  for (const [code,q] of Object.entries(fresh)) {
-    if(!book[code]||!q.daily||book[code].daily||Date.now()-book[code].time>600000) book[code]=q;
-  }
-  await chrome.storage.local.set({book,attempt:Date.now(),failed:!fresh.USD||!fresh.USDT});
+  await chrome.storage.local.set({book,attempt:now,failed:!usable(fresh.USD,now)||!usable(fresh.USDT,now)});
   return book;
 }
 let pending,icon;
+const workerVersion=CnyCore.release;
+// All extension contexts share one read/merge/write queue. A page may only
+// move the dock. Rate edits affect one direction and clear the reciprocal.
+let settingsQueue=Promise.resolve();
+async function patchSettings(change,popup){
+  const {settings={}}=await chrome.storage.local.get('settings');
+  const next={...settings};
+  for(const [key,value] of Object.entries(change)){
+    if(key==='side'&&['left','right'].includes(value))next.side=value;
+    else if(key==='dockRatio'&&Number.isFinite(value)&&value>=0&&value<=1)next.dockRatio=value;
+    else if(popup&&key==='hover'&&typeof value==='boolean')next.hover=value;
+    else if(popup&&key==='target'&&codes.includes(value))next.target=value;
+    else if(popup&&key==='dollar'&&CnyCore.dollarCodes.includes(value))next.dollar=value;
+    else if(popup&&key==='price'){
+      const {from,to,rate}=value;
+      if(!codes.includes(from)||!codes.includes(to)||from===to||from==='CNY')throw Error('Invalid pair');
+      const field=to==='CNY'?'manual':'pairs',id=to==='CNY'?from:from+'/'+to;
+      const prices={...next[field]};
+      if(field==='pairs')delete prices[to+'/'+from];
+      if(rate===null)delete prices[id];
+      else{
+        const valid=CnyCore.manualRate(rate,to);
+        if(valid===null)throw Error('Invalid rate');
+        prices[id]=valid;
+      }
+      next[field]=prices;
+    }else throw Error('Invalid preference');
+  }
+  await chrome.storage.local.set({settings:next});
+  const saved=(await chrome.storage.local.get('settings')).settings;
+  const equal=(a,b)=>a===b||!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&
+    Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>equal(a[k],b[k]));
+  if(!equal(saved,next))throw Error('Write conflict');
+  return saved;
+}
+chrome.runtime.onMessage.addListener((msg,sender,send)=>{
+  if(sender.id!==chrome.runtime.id)return;
+  if(msg?.type==='version'){send(workerVersion);return}
+  if(msg?.type!=='settings')return;
+  const popup=sender.url===chrome.runtime.getURL('popup.html');
+  const task=settingsQueue.then(()=>patchSettings(msg.change,popup));
+  settingsQueue=task.catch(()=>{});
+  task.then(saved=>send(popup?saved:true),()=>send(false));
+  return true;
+});
 chrome.runtime.onMessage.addListener((msg,sender,send)=>{
   // Keep the dock artwork private to the extension, without web-accessible resources.
   if(msg?.type==='icon'&&sender.id===chrome.runtime.id){
@@ -123,20 +173,29 @@ async function reconcileSites(change,removed=[]){
       wanted.add(change.pattern);
     }else wanted.delete(change.pattern);
   }
+  let registrationFailed=false;
   for(const p of wanted){
     if(registered.has(p))continue;
     try{
       await chrome.scripting.registerContentScripts([{id:siteId(p),matches:[p],js:['core.js','page.js'],runAt:'document_idle',persistAcrossSessions:true}]);
     }catch(error){
-      if(change?.pattern===p)throw error;
+      if(change?.pattern===p)registrationFailed=true;
       // Keep the prior choice for retry without interrupting other sites.
       console.warn('Could not restore an automatic site');
     }
   }
   if(JSON.stringify(autoSites)!==JSON.stringify([...wanted]))await chrome.storage.local.set({autoSites:[...wanted]});
   if(reloadSites)await chrome.storage.local.remove('reloadSites');
+  if(registrationFailed)throw Error('Site registration failed');
+  if(change){
+    const rows=await chrome.scripting.getRegisteredContentScripts();
+    const actual=rows.some(row=>row.id===siteId(change.pattern)&&row.matches?.length===1&&row.matches[0]===change.pattern);
+    if(actual!==change.on)throw Error('Site registration not applied');
+  }
   if(change&&!change.on&&!chrome.runtime.getManifest().host_permissions.includes(change.pattern)){
-    await chrome.permissions.remove({origins:[change.pattern]});
+    const permission={origins:[change.pattern]};
+    await chrome.permissions.remove(permission);
+    if(await chrome.permissions.contains(permission))throw Error('Site still granted');
   }
 }
 // Serialize popup edits, startup and permission revocations across async API calls.

@@ -233,5 +233,58 @@ const ext=path.resolve(__dirname,'../extension');
     }
     assert.deepEqual(await layout(),gridBefore);
     console.log('PASS centered grid prices use empty space, never cover siblings');
+    // A compact edit button occupies only part of a right-aligned price cell.
+    await sw.evaluate(()=>chrome.storage.local.set({settings:{},book:{
+      USDT:{rate:6.6600264,time:Date.now(),source:'Fixture'}
+    }}));
+    await page.evaluate(()=>{
+      document.body.innerHTML=`<style>
+        main{padding:0;width:fit-content;overflow:hidden}
+        table{border-spacing:0;font:12.5px/1.5 system-ui;font-variant-numeric:tabular-nums}
+        td,th{box-sizing:border-box;padding:8px 14px;text-align:right;border-bottom:1px solid #ddd}
+        th{background:#fafafa;font-weight:400}
+        td{height:51px}
+        td button{display:inline-flex;align-items:center;font:inherit;font-weight:500;height:34px;
+          padding:0 8px;margin:-4px -8px;border:1px solid transparent;background:none}
+        td strong{display:block;font:inherit;font-weight:700}
+        td span{color:#006d2c}
+      </style><main><table>
+        <tr><th style="width:176px">我的进货价</th><th style="width:186px">下级售价</th><th style="width:170px">单张差价</th></tr>
+        <tr><td>3.85 USDT</td><td><button><strong>3.94 USDT</strong></button></td><td><button><span>+0.09 USDT</span></button></td></tr>
+        <tr><td>86.26 USDT</td><td><button><strong>88.08 USDT</strong></button></td><td><button><span>+1.82 USDT</span></button></td></tr>
+      </table></main>`;
+    });
+    const tableBefore=await layout();
+    const table=await read();
+    if(process.env.TABLE_SHOT)await page.locator('main').screenshot({path:process.env.TABLE_SHOT});
+    assert.deepEqual(table.hits.map(h=>h.amount),[3.85,3.94,.09,86.26,88.08,1.82]);
+    assert.deepEqual(table.tags.map(t=>t.text),['25.64','26.24','0.60','574.49','586.62','12.12'].map(v=>'≈ ¥'+v));
+    const cells=await page.locator('td').evaluateAll(nodes=>nodes.map(el=>{
+      const range=new Range();
+      range.selectNodeContents(el.querySelector('strong,span')||el);
+      return {cell:el.getBoundingClientRect().toJSON(),text:range.getBoundingClientRect().toJSON()};
+    }));
+    for(const [i,{box}] of table.tags.entries()){
+      const {cell,text}=cells[i];
+      assert.ok(box.left>=cell.left&&box.right<=cell.right&&box.top>=text.bottom&&box.bottom<=cell.bottom);
+      assert.ok(Math.abs(box.top-table.tags[i-i%3].box.top)<2,'align references under each row of prices');
+    }
+    assert.deepEqual(await layout(),tableBefore);
+    await page.locator('td button').first().click();
+    assert.equal(await page.locator('td button:focus').count(),1);
+    await page.locator('td strong').first().evaluate(el=>el.textContent='8.30 USDT');
+    assert.equal((await read()).tags[1].text,'≈ ¥55.28');
+    await sw.evaluate(()=>chrome.storage.local.set({settings:{hover:true}}));
+    assert.equal((await read()).tags.length,0);
+    await sw.evaluate(()=>chrome.storage.local.set({settings:{}}));
+    await page.evaluate(()=>{
+      document.querySelector('main').innerHTML=`
+        <table><tr><td style="width:190px"><button><strong>3.94 USDT</strong></button><button>编辑</button></td></tr></table>
+        <table><tr><td style="height:28px;padding:0"><button style="height:24px;margin:0"><span>+0.09 USDT</span></button></td></tr></table>`;
+    });
+    const tight=await read();
+    assert.deepEqual(tight.hits.map(h=>h.amount),[3.94,.09]);
+    assert.deepEqual(tight.tags,[],'do not borrow space from a second action or outside the cell');
+    console.log('PASS editable prices and signed differences, layout, focus, price update, hover-only and tight cells');
   }finally{await ctx.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

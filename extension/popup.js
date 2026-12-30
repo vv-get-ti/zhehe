@@ -1,11 +1,11 @@
 const $=id=>document.getElementById(id);
-const {codes,quote,pairQuote,exchange,targetFor,currencyName,unitRate,validAmount}=CnyCore;
+const {codes,quote,pairQuote,exchange,targetFor,currencyName,unitRate,normalizeAmount,manualRate,rateLimit}=CnyCore;
 const scripts=['core.js','page.js'];
 const manualButtons=document.querySelectorAll('[data-code]');
 let settings={},book={},tab,site,items=[],hitCount=0,enabled=false,loaded=false,busy=false;
 let view='main',editorCode,editorTarget,editorFrom,toastTimer,copyTimer,fetching=false,lastList='';
 const checked=(id,on)=>$(id).setAttribute('aria-checked',String(on));
-for(const code of ['USD','CAD','AUD','HKD','TWD','MXN','SGD','NZD','CLP','BRL','ARS','COP']){
+for(const code of CnyCore.dollarCodes){
   $('dollar').add(new Option(currencyName(code)+' '+code,code));
 }
 for(const svg of document.querySelectorAll('svg')){
@@ -57,8 +57,8 @@ function calculate(){
   const dest=other(inputSide),from=selected[inputSide],to=selected[dest];
   const q=pair(from,to),display=inputSide==='amount'?q:pair(to,from);
   const raw=$(inputSide).value.trim();
-  const amount=/^[+-]?\d{1,3}([, \u00a0\u202f\u2009])\d{3}(?:\1\d{3})*(?:\.\d*)?$/.test(raw)?raw.replace(/[,\s]/g,''):raw;
-  const result=exchange(amount,q),invalid=raw&&!validAmount(amount);
+  const amount=normalizeAmount(raw);
+  const result=exchange(amount,q),invalid=raw&&amount===null;
   const value=result?(result.copy?groupAmount(result.copy):result.text):invalid?'请输入有效金额':raw?'—':'';
   if($(dest).value!==value)$(dest).value=value;
   for(const [slot,codeId,nameId,label] of [
@@ -342,21 +342,15 @@ $('adjust').onclick=()=>edit(selected.amount,selected.sum);
 for(const row of manualButtons)row.onclick=()=>edit(row.dataset.code);
 async function save(change){
   try{
-    const current=(await chrome.storage.local.get('settings')).settings||{};
-    const next={...current,...(typeof change==='function'?change(current):change)};
-    await chrome.storage.local.set({settings:next});updateSettings(next);
+    const next=await chrome.runtime.sendMessage({type:'settings',change});
+    if(!next)throw Error('Settings not saved');
+    updateSettings(next);
     return true;
   }catch{feedback('设置未保存，请重试');renderSettings();return false}
 }
 async function applyPrice(value){
-  const from=editorCode,to=editorTarget,field=to==='CNY'?'manual':'pairs';
-  const key=to==='CNY'?from:from+'/'+to;
-  const ok=await save(current=>{
-    const prices={...current[field]};
-    if(field==='pairs')delete prices[to+'/'+from];
-    if(value===null)delete prices[key];else prices[key]=value;
-    return {[field]:prices};
-  });
+  const from=editorCode,to=editorTarget;
+  const ok=await save({price:{from,to,rate:value}});
   if(ok){
     if(view==='edit'||trigger===$('adjust'))back();
     calculate();
@@ -366,15 +360,15 @@ async function applyPrice(value){
 $('edit').onsubmit=e=>{
   e.preventDefault();
   const raw=$('customRate').value.trim();
-  const limit=editorTarget==='CNY'?10000:1e10;
-  if(!/^(?:\d+(?:\.\d{0,8})?|\.\d{1,8})$/.test(raw)||!(+raw>0&&+raw<limit)){
+  const limit=rateLimit(editorTarget),rate=manualRate(raw,editorTarget);
+  if(rate===null){
     $('customRate').setAttribute('aria-invalid','true');
     $('customRate').closest('.edit-field').classList.add('invalid');
     $('scope').classList.add('error');
     $('scope').textContent='汇率须大于 0、小于 '+limit+'，最多 8 位小数。';
     $('customRate').focus();return;
   }
-  applyPrice(Number(raw));
+  applyPrice(rate);
 };
 $('revert').onclick=()=>applyPrice(null);
 $('hover').onchange=()=>save({hover:$('hover').value==='hover'});
@@ -407,17 +401,21 @@ function renderSettings(){
 }
 
 // Display only registrations the browser actually has, even after a failed repair.
+let syncGeneration=0;
 async function syncSites(){
-  const [registered,{origins=[]}]=await Promise.all([
-    chrome.scripting.getRegisteredContentScripts(),chrome.permissions.getAll()
+  const generation=++syncGeneration;
+  const [registered,{origins=[]},{autoSites=[]}]=await Promise.all([
+    chrome.scripting.getRegisteredContentScripts(),chrome.permissions.getAll(),chrome.storage.local.get('autoSites')
   ]);
-  const rows=registered.filter(r=>r.id.startsWith('page-'));
+  if(generation!==syncGeneration)return;
+  const rows=registered.filter(r=>r.id.startsWith('page-')&&r.matches?.length===1&&origins.includes(r.matches[0]));
+  const pending=Array.isArray(autoSites)?autoSites.filter(p=>origins.includes(p)&&!rows.some(r=>r.matches[0]===p)):[];
   const auto=rows.some(r=>r.id===site?.id);
   checked('auto',auto);
   // A local reload can clear a registration without revoking the site grant.
   if(site){
     siteGranted=origins.includes(site.matches[0]);
-    $('auto').title=auto?'下次访问本站时自动换算':siteGranted?
+    $('auto').title=auto?'下次访问本站时自动换算':pending.includes(site.matches[0])?'自动脚本未生效，点击重试':siteGranted?
       '本站已授权，开启后下次访问自动换算':'开启时需授权本站，下次访问自动换算';
   }
   const list=$('sites');list.replaceChildren();
@@ -441,10 +439,19 @@ async function syncSites(){
     line.append(origin,action);return line;
   }
   for(const row of rows)list.append(siteLine(row,false));
+  $('pendingSites').replaceChildren(...pending.map(p=>{
+    const row={matches:[p]},line=siteLine(row,false);
+    const retry=document.createElement('button');
+    retry.type='button';retry.textContent='重试';
+    retry.onclick=()=>{retry.disabled=true;setAuto(row,true)};
+    line.insertBefore(retry,line.lastChild);
+    return line;
+  }));
+  $('pendingGroup').hidden=!pending.length;
   const fixed=chrome.runtime.getManifest().host_permissions;
   const available=origins.filter(p=>/^https?:\/\/[^/*]+\/\*$/.test(p)&&!fixed.includes(p)&&!rows.some(r=>r.matches.includes(p)));
-  $('grantedSites').replaceChildren(...available.map(p=>siteLine({matches:[p]},true)));
-  $('grantedGroup').hidden=!available.length;
+  $('grantedSites').replaceChildren(...available.filter(p=>!pending.includes(p)).map(p=>siteLine({matches:[p]},true)));
+  $('grantedGroup').hidden=!$('grantedSites').childElementCount;
 }
 let siteGranted=false;
 async function setAuto(row,on){
@@ -461,7 +468,10 @@ async function setAuto(row,on){
     if(row.matches[0]===site?.matches[0])$('notice').textContent='';
     feedback(on?'下次访问该网站将自动开启':'已取消该网站自动开启');
   }catch{feedback('未能更改自动开启，请检查本站权限')}
-  finally{await syncSites();$('auto').disabled=false}
+  finally{
+    try{await syncSites()}catch{feedback('无法核对自动开启状态，请重新打开折合')}
+    $('auto').disabled=false;
+  }
 }
 $('auto').onclick=()=>setAuto(site,$('auto').getAttribute('aria-checked')!=='true');
 const message=m=>chrome.tabs.sendMessage(tab.id,m);
@@ -476,15 +486,22 @@ function showItems(state){
   loaded=true;enabled=!!state.active;checked('active',enabled);
   $('restore').hidden=!state.hiddenBall;
   const target=targetFor(settings);
-  const key=JSON.stringify([enabled,state.supportsTarget,state.blockedBall,state.hits,!!settings.hover,target]);
+  const key=JSON.stringify([enabled,state.version,state.supportsTarget,state.blockedBall,state.hits,!!settings.hover,target]);
   if(key===lastList)return;
   lastList=key;
   const hits=state.hits.filter(item=>item.code!==target);
   hitCount=hits.length;
-  items=hits.filter((v,i,a)=>a.findIndex(w=>v.code===w.code&&v.amount===w.amount)===i);
+  const seen=new Set();
+  items=[];
+  for(const hit of hits){
+    const amount=normalizeAmount(hit.amount);
+    const id=hit.code+'-'+amount;
+    if(amount===null||seen.has(id))continue;
+    seen.add(id);items.push({code:hit.code,amount});
+  }
   renderPrices();
   $('priceCount').textContent=items.length;
-  $('oldPage').hidden=!enabled||state.supportsTarget===true;
+  $('oldPage').hidden=!enabled||state.version===chrome.runtime.getManifest().version;
   $('picker').hidden=view!=='main'||!items.length;
   updatePageStatus();
   $('notice').textContent=state.blockedBall?'边缘无空位，可在这里开关。':
@@ -515,8 +532,10 @@ async function rememberSites(version){
 async function checkLocalUpdate(){
   const running=chrome.runtime.getManifest().version;
   const bundled=await (await fetch('manifest.json',{cache:'no-store'})).json();
-  if(bundled.version===running)return;
+  const worker=await chrome.runtime.sendMessage({type:'version'}).catch(()=>null);
+  if(bundled.version===running&&worker===running&&CnyCore.release===running)return;
   $('versionNote').textContent=running+' → '+bundled.version+'，重新加载后请刷新需要换算的网页。';
+  if(bundled.version===running)$('versionNote').textContent='后台版本未同步，重新加载后请刷新需要换算的网页。';
   $('reloadExtension').onclick=async()=>{
     $('reloadExtension').disabled=true;
     try{

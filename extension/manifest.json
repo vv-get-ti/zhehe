@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "折合",
-  "version": "1.4.4",
+  "version": "1.4.6",
   "minimum_chrome_version": "114",
   "description": "保留原价格，自动对照你选择的货币。支持双向换算、搜索币种和自定义汇率。",
   "permissions": [

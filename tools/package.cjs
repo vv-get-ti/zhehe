@@ -9,6 +9,14 @@ const manifest=require('../extension/manifest.json');
 assert.match(version,/^\d+\.\d+\.\d+$/);
 assert.equal(version,manifest.version,'Version mismatch');
 assert.equal(version,require('../package-lock.json').version,'Lockfile version mismatch');
+assert.equal(version,require('../package-lock.json').packages[''].version);
+require('../extension/core.js');
+assert.equal(version,CnyCore.release,'Runtime version mismatch');
+for(const name of ['CHANGELOG.md','GUIDE.md','GUIDE_EN.md','PRIVACY.md']){
+  const intro=fs.readFileSync(path.join(root,name),'utf8').split('\n').slice(0,12).join('\n');
+  assert.ok(intro.includes(version),'Review '+name+' for '+version);
+}
+assert.ok(fs.readFileSync(path.join(root,'CHANGELOG.md'),'utf8').includes('## '+version));
 assert.equal(manifest.manifest_version,3);
 assert.deepEqual(manifest.permissions.slice().sort(),['activeTab','scripting','storage']);
 assert.deepEqual(manifest.optional_host_permissions.slice().sort(),['http://*/*','https://*/*']);

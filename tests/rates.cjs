@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const hour=3600000;
-let now=Date.now(),online=false,limit=false,requests=0;
+let now=Date.now(),online=false,limit=false,requests=0,coinAge=0;
 const db={},urls=[];
 const event={addListener(){}};
 const scope=vm.createContext({
@@ -24,7 +24,7 @@ const scope=vm.createContext({
       return {ok:true,json:async()=>({result:'success',base_code:'USD',time_last_update_unix:Math.floor(now/1000),
         rates:{USD:1,CNY:7,EUR:0.9,USDT:1}})};
     }
-    if(url.includes('coingecko'))return {ok:true,json:async()=>({tether:{cny:7.1,last_updated_at:Math.floor(now/1000)}})};
+    if(url.includes('coingecko'))return {ok:true,json:async()=>({tether:{cny:7.1,last_updated_at:Math.floor((now-coinAge)/1000)}})};
     throw Error('unexpected URL');
   }
 });
@@ -63,5 +63,17 @@ for(const file of ['core.js','worker.js'])vm.runInContext(fs.readFileSync(path.j
   const expired=await update(false);
   assert.equal(scope.CnyCore.quote('USD',expired,{}),null);
   assert.equal(scope.CnyCore.quote('USD',expired,{manual:{USD:7.5}}).rate,7.5);
+  db.book.USDT={rate:6.66,source:'Coinbase',time:now-120000};
+  for(coinAge of [25*hour,3*hour,-hour]){
+    const kept=await update(true);
+    assert.equal(kept.USDT.rate,6.66,'reject expired, older or future backup');
+    assert.equal(scope.CnyCore.quote('USDT',kept,{}).stale,true);
+  }
+  coinAge=0;
+  assert.equal((await update(true)).USDT.rate,7.1);
+  assert.equal(scope.CnyCore.quote('USDT',db.book,{}).stale,false);
+  db.book.USDT.time=now+24*hour;
+  assert.equal((await update(true)).USDT.time,Math.floor(now/1000)*1000);
+  assert.equal(scope.CnyCore.pairQuote('USDT','USD',db.book,{}),null);
   console.log('PASS daily cache, throttling, stablecoin separation, recovery and expiry');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -23,12 +23,16 @@ npm run build
 
 ## 修改约定
 
+网页标注遵循[折合产品设计与体验准则](docs/折合产品设计与体验准则.md)。修改排版时先运行 `node tests/layout.cjs` 核对各场景和自动展示覆盖率，再运行完整测试。
+
 1. 金额问题请先添加能复现问题的测试，再覆盖相近格式、误识别和拒绝场景。独立标注各笔价格，不合计或推断结算币种。
 2. 网页修改不得破坏原文、布局、按钮和输入。检查浅色、深色、滚动、长金额、关闭与重新打开。
 3. 变更网络请求和权限时，说明目的并更新隐私说明。公开问题请使用模拟金额与脱敏样例，安全问题见 [SECURITY.md](SECURITY.md)。
 
 ## 制作安装包
 
-同步修改 manifest、package.json、package-lock.json 和版本说明。运行测试与打包命令。输出为仓库根目录下的 `zhehe-<版本>.zip` 和同名 `.sha256`。压缩包包含扩展文件和许可证，可解压后直接加载。已有同版本文件内容不一致时会终止打包，保留原文件。
+同步修改 manifest、package.json、package-lock.json、core.js 的运行版本、版本记录、中英文指南和隐私说明。运行测试与打包命令。输出为仓库根目录下的 `zhehe-<版本>.zip` 和同名 `.sha256`。压缩包包含扩展文件和许可证，可解压后直接加载。已有同版本文件内容不一致时会终止打包，保留原文件。
+
+`npm run build` 会再次读取磁盘 ZIP，核对 SHA-256 及解压文件，并在隔离 Chromium 里加载解压目录，运行跨入口与排版检查。命令失败时不得分发生成物。单独复核可运行 `node tools/verify-package.cjs`。
 
 用 PowerShell 的 `Get-FileHash -Algorithm SHA256 -LiteralPath '.\zhehe-1.4.2.zip'` 对照校验文件。正式分发前请从压缩包解压验证。GitHub Actions 工作流只生成测试构件，不自动发布 Release。

@@ -16,7 +16,10 @@
   </style><div id="marks"></div><div class="tip" role="tooltip" hidden></div>`;
   const marks=shadow.querySelector('#marks'),tip=shadow.querySelector('.tip');
   let book={},settings={},active=false,hover=false,lines=[],hits=[],dirty=true,frame=0,timer,refreshTimer,shown;
+  const version=CnyCore.release;
   const ignore='script,style,noscript,textarea,input,select,option,pre,code,kbd,samp,template,svg,canvas,[hidden],[inert],[contenteditable]:not([contenteditable=false]),[role=textbox],[aria-hidden=true]';
+  const watchedAttributes=[...new Set([...Array.from(ignore.matchAll(/\[([\w-]+)/g),m=>m[1]),
+    'tabindex','onclick','aria-selected','aria-pressed','aria-checked','open','class','style','data-theme'])];
   // Flex turns a small inline currency suffix into a block, even when it
   // shares the number's baseline. Only join a complete, two-part price.
   function flexPrice(a,b){
@@ -53,26 +56,50 @@
     range.setEnd(y,b.text.trimEnd().length);
     return {...price,range,owner:first,flexRow:row,second:last};
   }
+  // Adjacent DOM nodes can be far apart on screen. Measure just the two
+  // boundary glyphs so a raised fractional part still joins its integer.
+  function touching(left,right){
+    const edge=new Range();
+    edge.setStart(left,left.length-1);edge.setEnd(left,left.length);
+    const a=edge.getBoundingClientRect();
+    edge.setStart(right,0);edge.setEnd(right,1);
+    const b=edge.getBoundingClientRect();
+    return a.width>0&&b.width>0&&a.top<b.bottom&&a.bottom>b.top&&Math.abs(a.right-b.left)<=2;
+  }
   // Keep page-owned nodes, selection offsets and event handlers intact.
-  function collect(){
-    const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  function collect(root=document.body){
+    const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
     const groups=[];
-    let n,last;
+    let n,last,gap=false;
     while(n=walker.nextNode()){
+      if(n.nodeType===1){
+        if(n.matches('br,hr,input,textarea,select,button,a,[role=button],[role=link]'))last=null;
+        continue;
+      }
       const p=n.parentElement,s=n.data;
-      if(!p||!s.trim()||p.closest(ignore)){if(s.trim())last=null;continue}
+      if(!s.trim()){gap=true;continue}
+      if(!p||p.closest(ignore)){last=null;continue}
       // A currency may sit just outside a nested bold number. Keep one run
       // across inline formatting but stop at controls and layout boundaries.
       let key=p;
       while(key.matches('span,b,strong,em,i,small,sup,sub,u,mark')&&key.parentElement&&
-            !key.matches('[role=button],[role=radio],[role=option]')&&key.parentElement.childNodes.length<=18){
+            !key.matches('[role=button],[role=radio],[role=option],[role=link],[tabindex],[onclick]')&&key.parentElement.childNodes.length<=18){
         if(!['inline','contents'].includes(getComputedStyle(key).display))break;
         key=key.parentElement;
+      }
+      if(last?.key===key&&!gap&&/[0-9０-９.,，．+−-]$/.test(last.text)&&/^[0-9０-９.,，．]/.test(s)){
+        const product=/\b(?:pro|plus|max|ultra|plan|model)\s+\d+$/i.test(last.text)&&/^\d/.test(s);
+        if(product||!touching(last.parts.at(-1).node,n))last=null;
       }
       if(!last||last.key!==key||last.text.length+s.length>300){
         last={key,text:'',parts:[],prices:[]};groups.push(last);
       }
-      if(last.text&&!(last.parts.at(-1).node.nextSibling===n) && !/\s$/.test(last.text)&&!/^\s/.test(s))last.text+=' ';
+      // Preserve real separators without inserting spaces inside styled numbers.
+      if(last.text&&!/\s$/.test(last.text)&&!/^\s/.test(s)){
+        const join=/[0-9０-９.,，．+−-]$/.test(last.text)&&/^[0-9０-９.,，．]/.test(s);
+        if(gap||(!join&&last.parts.at(-1).node.nextSibling!==n))last.text+=' ';
+      }
+      gap=false;
       last.parts.push({node:n,at:last.text.length});
       last.text+=s;
     }
@@ -81,7 +108,7 @@
       if(price)groups[i].prices.push(price);
     }
     for(const g of groups){
-      if(!/\d/.test(g.text)||g.text.length>12000)continue;
+      if(!/[0-9０-９]/.test(g.text)||g.text.length>12000)continue;
       const prices=scan(g.text,settings.dollar||'USD',targetFor(settings));
       for(const a of prices){
         const first=g.parts.find(t=>t.at+t.node.length>a.start),end=g.parts.find(t=>t.at+t.node.length>=a.end);
@@ -153,7 +180,13 @@
     }
     return {family:s.fontFamily,color,dark,size:Math.min(16,Math.max(11,Math.floor(parseFloat(s.fontSize)*.9))),weight:Math.min(500,Number(s.fontWeight)||400),font:s.fontWeight+' '+s.fontSize+' '+s.fontFamily};
   }
-  const control='button,label,td,th,a,[role=radio],[role=button],[role=option],li';
+  const cell='td,th,[role=cell],[role=gridcell],[role=columnheader],[role=rowheader]';
+  const action='button,label,a,[role=button],[role=link],[role=radio],[role=option]';
+  const control=action+','+cell+',li';
+  const item=cell+',li,article,p,[role=listitem],[role=row]';
+  const stop='tr,form,dialog,[role=dialog],main,nav';
+  const boundary=item+','+stop;
+  const interactive='button,label,a[href],input,select,textarea,iframe,summary,video,[onclick],[contenteditable=true],[role=button],[role=link],[role=option],[role=switch],[role=radio],[role=checkbox],[role=slider]';
   function frameFor(t){
     const card=t.owner.closest(control);
     if(card)return card;
@@ -163,20 +196,57 @@
     }
     return t.owner;
   }
+  // Keep the original action as the anchor. Only borrow space along its
+  // own branch, stopping at the first independent item or clipping surface.
+  function* outerFrames(t){
+    const area=t.area;
+    if(area.matches(boundary))return;
+    if(area.matches(action)&&area.textContent.trim()!==t.raw){t.reason='boundary';return}
+    let branch=area;
+    for(let depth=0;depth<8;depth++){
+      const p=branch.parentElement;
+      if(!p||p===document.body||p.matches(interactive+','+stop))return;
+      const style=getComputedStyle(branch);
+      if(branch!==area&&(style.overflowX!=='visible'||style.overflowY!=='visible')){
+        t.reason='clipped';return;
+      }
+      if(p.childElementCount>16){t.reason='boundary';return}
+      const others=Array.from(p.children).filter(e=>e!==branch);
+      if(others.some(e=>e.matches(interactive+','+boundary)||e.querySelector(interactive))){
+        t.reason='boundary';return;
+      }
+      const display=getComputedStyle(p).display;
+      const unit=p.matches(item);
+      const row=['flex','inline-flex','grid','inline-grid'].includes(display);
+      if(unit||row){
+        const box=p.getBoundingClientRect();
+        if(box.height>0&&box.width>0)yield {area:p,others};
+      }
+      if(unit||others.length)return;
+      branch=p;
+    }
+  }
   function amountLabel(t){
     const value=exchange(t.decimal,t.q);
     return (value.copy?'≈ ':'')+value.text;
   }
   const labelFor=t=>amountLabel(t)+(t.q.stale?' 旧':t.q.daily?' 日':'')+(t.q.custom?' *':'');
-  function safeSlot(t,b,ink,occupied,area=t.area){
+  function safeSlot(t,b,ink,occupied,area=t.area,others){
     const box=area.getBoundingClientRect();
-    if(b.left<2||b.top<0||b.right>document.documentElement.clientWidth-2||b.bottom>innerHeight)return false;
     if(b.right>box.right-1||b.left<box.left+1||ink.top<box.top+1||ink.bottom>box.bottom-1)return false;
-    if(occupied.some(o=>intersects(o,ink)&&(!o.owner||area.contains(o.owner))))return false;
-    return [b.left+1,b.left+b.width/2,b.right-1].every(px=>{
-      const e=pageElement(px,b.top+b.height/2);
-      return e&&area.contains(e)&&(area===t.area?e.closest(control)===t.owner.closest(control):!e.closest(control));
-    });
+    if(b.left<2||b.top<0||b.right>document.documentElement.clientWidth-2||b.bottom>innerHeight||
+       clipped(area,[ink])){t.reason='clipped';return false}
+    if(occupied.some(o=>intersects(o,ink)&&(!o.owner||area.contains(o.owner)))||
+       others?.some(e=>intersects(b,e.getBoundingClientRect()))){t.reason='occupied';return false}
+    const bounds=area===t.area?[b.top+b.height/2]:[ink.top+1,b.top+b.height/2,ink.bottom-1];
+    for(const px of [b.left+1,b.left+b.width/2,b.right-1])for(const py of bounds){
+      const e=pageElement(px,py);
+      const nearest=e?.closest(control);
+      if(!e||!area.contains(e)||(nearest&&nearest!==area&&nearest!==t.area)){
+        t.reason='occupied';return false;
+      }
+    }
+    return true;
   }
   // Fit both amounts to one baseline. A caption sometimes occupies the entire
   // space directly under the prices, leaving only the card's bottom padding.
@@ -214,22 +284,33 @@
     }
     return false;
   }
+  function* columnFrames(t){
+    for(let row=t.flexRow||t.owner;row&&row!==document.body;row=row.parentElement){
+      yield {row,area:t.area};
+      if(row===t.area)break;
+    }
+    if(t.area.matches(action)){
+      t.outer=Array.from(outerFrames(t));
+      for(const frame of t.outer){
+        if(frame.others.length&&!frame.area.matches(cell))yield {row:frame.area,...frame};
+      }
+    }
+  }
   // Repeated label/value rows need a shared column. Keep the site's layout
   // intact and fall back to hover for the group if even one row has no room.
   function placeColumns(targets,occupied,mark){
     const groups=new Map();
     for(const t of targets){
-      for(let row=t.flexRow||t.owner;row&&row!==document.body;row=row.parentElement){
+      for(const {row,area,others} of columnFrames(t)){
         const box=row.getBoundingClientRect();
         if(box.height>72)break;
         if(row.childElementCount>=2&&box.right-t.r.right<32&&t.r.left-box.left>60&&
            row.firstElementChild.getBoundingClientRect().right<t.r.left-4){
           const parent=row.parentElement;
           if(!groups.has(parent))groups.set(parent,[]);
-          groups.get(parent).push({t,row,box});
+          groups.get(parent).push({t,area,others,box});
           break;
         }
-        if(row===t.area)break;
       }
     }
     for(const rows of groups.values()){
@@ -240,12 +321,13 @@
       for(const {t} of rows)t.column=true;
       for(let size=Math.min(14,...rows.map(({t})=>t.skin.size));size>=11;size--){
         const h=size+2;
-        const slots=rows.map(({t,box})=>{
+        const slots=rows.map(({t,area,others,box})=>{
           const label=labelFor(t),font=t.skin.weight+' '+size+'px/'+h+'px '+t.skin.family;
           canvas.font=font;
           const w=Math.ceil(canvas.measureText(label).width)+2,y=t.r.top+(t.r.height-h)/2;
           const slot={left:edge-w,right:edge,top:y,bottom:y+h,height:h,width:w};
-          if(y<box.top+2||slot.bottom>box.bottom-2||!safeSlot(t,slot,slot,occupied))return null;
+          if(y<box.top+2||slot.bottom>box.bottom-2||!safeSlot(t,slot,slot,occupied,area,others))return null;
+          if(area!==t.area)slot.scope=area;
           return {t,slot,label,font};
         });
         if(!slots.every(Boolean))continue;
@@ -258,18 +340,21 @@
     }
   }
   function place(t,occupied,mark){
-    const {r,q,skin}=t;
+    if(placeIn(t,occupied,mark,t.area)||t.paired)return;
+    for(const {area,others} of t.outer||outerFrames(t)){
+      if(placeIn(t,occupied,mark,area,others))return;
+    }
+  }
+  function placeIn(t,occupied,mark,area,others){
+    const {r,skin}=t;
     const label=labelFor(t);
-    const area=t.area,box=area.getBoundingClientRect();
+    const box=area.getBoundingClientRect();
     const paired=t.paired;
-    const card=area.matches('button,[role=button],label,[role=radio],[role=option]')&&box.height<=145;
+    const card=area.matches(action)&&box.height<=145;
     const compact=card&&box.height<66;
-    // A centered grid item may wrap just the price, with the card's padding
-    // outside it. Allow same-line labels only in the parent grid's own space.
-    const parent=area.parentElement;
-    const grid=!paired&&!area.closest(control)&&parent&&parent!==document.body&&
-      parent.childElementCount<=16&&Math.abs(box.left+box.right-r.left-r.right)<4&&
-      getComputedStyle(parent).display==='grid'?parent:null;
+    const stack=paired||card||area.matches(cell)||(area!==t.area&&!area.matches('p')&&t.area.matches(action));
+    // Beside other grid items only use the free strip on the price's baseline.
+    const inlineOnly=others?.length&&getComputedStyle(area).display.includes('grid');
     canvas.font=skin.font;
     const original=inkBox(r,canvas.measureText(t.raw));
     for(let size=skin.size;size>=Math.max(compact?10:11,skin.size-3);size--){
@@ -290,41 +375,60 @@
         const xs=compact?[(r.left+r.right-w)/2,r.left,r.right-w]:[r.left,(r.left+r.right-w)/2,r.right-w];
         for(const gap of compact?[2,1]:[2])for(const x of xs)below.push([x,Math.ceil(original.bottom+gap-inset)]);
       }
-      const choices=paired||card?[...below,right,after,left]:[right,after,...below,left];
+      const choices=stack?[...below,right,after,left]:[right,after,...below,left];
       for(let [x,y] of choices){
-        if(paired&&y===mid)continue;
+        if((paired&&y===mid)||(inlineOnly&&y!==mid))continue;
         const b={left:x,top:y,width:w,height:h,right:x+w,bottom:y+h};
         const ink=inkBox(b,metrics);
         // Two-line buttons need a real gutter between the last line and the result.
         if(compact&&t.owner!==area&&y>mid&&(ink.top<original.bottom+3||ink.bottom>box.bottom-3))continue;
-        if(!safeSlot(t,b,ink,occupied)){
-          if(!grid||y!==mid||!safeSlot(t,b,ink,occupied,grid))continue;
-          if(Array.from(grid.children).some(el=>el!==area&&intersects(b,el.getBoundingClientRect())))continue;
-          b.scope=grid;
-        }
+        if(!safeSlot(t,b,ink,occupied,area,others))continue;
+        if(area!==t.area)b.scope=area;
         mark('tag',b,label,{font,color:skin.color});
-        occupied.push(b);t.badge=b;return;
+        occupied.push(b);t.badge=b;return true;
       }
       // In a row of tiny buttons use the free strip below each button, never
       // borrow the inside of a sibling or change any button's click target.
       if(compact&&size<=11&&box.width>=w+4&&box.height>=32&&box.width<145){
         const row=area.parentElement,group=row?.parentElement;
-        if(!group||row.children.length<2||row.getBoundingClientRect().height>box.height+6)continue;
+        if(!group||row.matches(boundary)||row.children.length<2||row.getBoundingClientRect().height>box.height+6)continue;
         const x=box.left+(box.width-w)/2,y=box.bottom+1;
         const slot={left:x,top:y,right:x+w,bottom:y+h,width:w,height:h};
         const ink=inkBox(slot,metrics);
         let scope=group;
-        for(let i=0;i<2&&scope&&scope.getBoundingClientRect().bottom<ink.bottom+1;i++)scope=scope.parentElement;
+        for(let i=0;i<2&&scope&&!scope.matches(boundary)&&scope.getBoundingClientRect().bottom<ink.bottom+1;i++)scope=scope.parentElement;
         if(!scope||scope===document.body||!safeSlot(t,slot,ink,occupied,scope))continue;
         slot.scope=scope;
         mark('tag',slot,label,{font,color:skin.color});
-        occupied.push(slot);t.badge=slot;return;
+        occupied.push(slot);t.badge=slot;return true;
       }
     }
   }
+  // Text-only changes in independent blocks cannot change an adjacent
+  // inline run. Rescan the whole document for other kinds of mutation.
+  const changedBlocks=new Set(),layoutLimit=512;
+  let lastScan='full';
+  function rescan(){
+    if(dirty){
+      lines=collect().filter(g=>g.prices.length);
+      lastScan='full';
+    }else if(changedBlocks.size){
+      const blocks=[...changedBlocks];
+      const roots=blocks.filter(p=>!blocks.some(q=>q!==p&&q.contains(p)));
+      lines=lines.filter(g=>!roots.some(root=>root.contains(g.key)));
+      for(const root of roots)lines.push(...collect(root).filter(g=>g.prices.length));
+      lines.sort((a,b)=>a.key===b.key?0:a.key.compareDocumentPosition(b.key)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
+      lastScan='partial';
+    }
+    dirty=false;changedBlocks.clear();
+  }
   function paint(){
     frame=0;if(!active||!document.body||document.hidden)return;
-    if(dirty){lines=collect().filter(g=>g.prices.length);dirty=false}
+    // A state request or resize can consume the same pending mutation first.
+    clearTimeout(timer);timer=0;
+    rescan();
+    const quotes=new Map(),target=targetFor(settings);
+    let scheduled=0;
     const occupied=[],targets=[],nodes=new DocumentFragment();
     for(const g of lines){
       if(!g.key.isConnected)continue;
@@ -356,15 +460,17 @@
         const top=pageElement(x,y);
         if(!top||(!(price.flexRow||g.key).contains(top)&&!top.contains(price.owner)))continue;
         if(!price.owner.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})&&typeof price.owner.checkVisibility==='function')continue;
-        const t={...price,rects,r,origin:price.range.getBoundingClientRect(),q:pairQuote(price.code,targetFor(settings),book,settings),skin:appearance(price.owner)};
+        if(!quotes.has(price.code))quotes.set(price.code,pairQuote(price.code,target,book,settings));
+        const t={...price,rects,r,origin:price.range.getBoundingClientRect(),q:quotes.get(price.code),skin:appearance(price.owner)};
+        if(!hover&&t.q&&scheduled++>=layoutLimit)t.reason='limit';
         t.area=frameFor(t);
         targets.push(t);
-        if(targets.length>=180)break;
       }
-      if(targets.length>=180)break;
     }
     // Only occupy empty space. Test text glyphs and controls before placing a conversion.
-    if(!hover&&targets.length) {
+    if(!hover&&scheduled) {
+      const reserved=dock.reserved;
+      if(reserved)occupied.push(reserved);
       const range=new Range(),walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
       let n;
       while(n=walker.nextNode()){
@@ -390,15 +496,16 @@
       Object.assign(el.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',...style});
       nodes.append(el);r.mark=el;
     }
-    if(!hover&&targets.length>1)placeColumns(targets,occupied,mark);
+    const planned=targets.filter(t=>!hover&&t.q&&t.reason!=='limit');
+    if(planned.length>1)placeColumns(planned,occupied,mark);
     for(const t of targets){
       if(t.badge)continue;
-      const other=targets.find(o=>o!==t&&o.area===t.area&&Math.abs(o.r.top-t.r.top)<5&&
+      const other=!hover&&t.q&&t.reason!=='limit'&&planned.find(o=>o!==t&&o.area===t.area&&Math.abs(o.r.top-t.r.top)<5&&
         Math.max(o.r.left-t.r.right,t.r.left-o.r.right)<32);
       t.paired=!!other;
       if(!hover&&other&&!other.badge&&t.r.left<other.r.left&&placePair(t,other,occupied,mark))continue;
       if(t.paired)t.skin.size=Math.min(12,t.skin.size);
-      if(!hover&&t.q&&!t.column)place(t,occupied,mark);
+      if(!hover&&t.q&&!t.column&&t.reason!=='limit')place(t,occupied,mark);
       if(!t.badge)for(const b of t.rects){
         const bar={left:b.left,top:b.bottom-1,width:b.width};
         mark('bar',bar,'',{color:t.skin.color});b.mark=bar.mark;
@@ -451,8 +558,15 @@
   }
   function schedule(){if(active&&!frame)frame=requestAnimationFrame(paint)}
   function refresh(){if(!chrome.runtime?.id){toggle(false);watch.disconnect();host.remove();return}if(active&&!document.hidden)chrome.runtime.sendMessage({type:'rates'}).then(schedule,()=>{})}
-  const watch=new MutationObserver(()=>{
-    dirty=true;
+  const watch=new MutationObserver(records=>{
+    if(active&&!dirty)for(const m of records){
+      const textOnly=m.type==='characterData'||m.type==='childList'&&
+        [...m.addedNodes,...m.removedNodes].every(n=>n.nodeType===3);
+      const el=m.type==='characterData'?m.target.parentElement:m.target;
+      const root=textOnly&&el?.closest?.('td,th,div,p,li,article,section');
+      if(!root||!root.isConnected||changedBlocks.size>=24){dirty=true;break}
+      changedBlocks.add(root);
+    }
     if(!host.isConnected)document.documentElement.append(host);
     if(!timer)timer=setTimeout(()=>{timer=0;if(active)schedule();else dock.position()},130);
   });
@@ -482,17 +596,17 @@
     clearTimeout(scrollTimer);
     scrollTimer=setTimeout(()=>{scrollTimer=0;schedule()},65);
   }
-  const events={scroll,resize:schedule,keydown:e=>{if(e.key==='Escape'){mouse=null;hideTip()}},pointermove:pointer,pointerout:e=>{if(!e.relatedTarget){mouse=null;hideTip()}},visibilitychange:()=>{refresh();schedule()}};
+  const events={scroll,resize:()=>{dirty=true;schedule()},keydown:e=>{if(e.key==='Escape'){mouse=null;hideTip()}},pointermove:pointer,pointerout:e=>{if(!e.relatedTarget){mouse=null;hideTip()}},visibilitychange:()=>{refresh();schedule()}};
   function toggle(on){
     if(active===on)return;
     active=on;
     if(on){
       if(!host.isConnected)document.documentElement.append(host);
       dirty=true;hover=settings.hover||false;
-      watch.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['hidden','aria-hidden','aria-selected','aria-pressed','aria-checked','open','class','style','data-theme']});
+      watch.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:watchedAttributes});
       refresh();refreshTimer=setInterval(refresh,60000);schedule();
     }else{
-      watch.disconnect();clearInterval(refreshTimer);clearTimeout(scrollTimer);scrollTimer=0;cancelAnimationFrame(followFrame);followFrame=0;mouse=null;hits=[];lines=[];marks.replaceChildren();hideTip();
+      watch.disconnect();changedBlocks.clear();clearInterval(refreshTimer);clearTimeout(scrollTimer);scrollTimer=0;cancelAnimationFrame(followFrame);followFrame=0;mouse=null;hits=[];lines=[];marks.replaceChildren();hideTip();
       // Pausing stops price scans. Keep the entry available if the page replaces its contents.
       watch.observe(document.documentElement,{childList:true,subtree:true});
     }
@@ -502,7 +616,11 @@
   chrome.storage.onChanged.addListener((c,area)=>{
     if(area!=='local')return;
     if(c.book)book=c.book.newValue||{};
-    if(c.settings){settings=c.settings.newValue||{};hover=!!settings.hover;dirty=true;dock.position()}
+    if(c.settings){
+      const next=c.settings.newValue||{};
+      if(next.dollar!==settings.dollar||targetFor(next)!==targetFor(settings))dirty=true;
+      settings=next;hover=!!settings.hover;dock.position();
+    }
     schedule();
   });
   function createDock(){
@@ -568,8 +686,6 @@
       if(url)ball.querySelector('img').src=url;
     }).catch(()=>{});
 
-    // Layout containers (including table cells and list items) aren't necessarily controls.
-    const interactive='button,label,a[href],input,select,textarea,iframe,summary,video,[onclick],[contenteditable=true],[role=button],[role=link],[role=option],[role=switch],[role=radio],[role=checkbox],[role=slider]';
     const gap=4;
     function obstacle(x,y,w,h){
       const rect={left:x,right:x+w,top:y,bottom:y+h};
@@ -697,12 +813,17 @@
       if(active)return;
       close();clearTimeout(pausedTimer);pausedTimer=setTimeout(position,80);
     },true);
-    function move(left,ratio=settings.dockRatio){
+    function move(left,ratio){
       close();pin=null;
-      settings={...settings,side:left?'left':'right'};
-      if(ratio!=null)settings.dockRatio=ratio;
+      const change={side:left?'left':'right'};
+      if(ratio!=null)change.dockRatio=ratio;
+      settings={...settings,...change};
       position();
-      chrome.storage.local.set({settings});
+      chrome.runtime.sendMessage({type:'settings',change}).catch(()=>false).then(async ok=>{
+        if(ok||!chrome.runtime?.id)return;
+        settings=(await chrome.storage.local.get('settings')).settings||{};
+        position();
+      });
     }
     el('move').onclick=()=>move(!root.classList.contains('left'));
     ball.onpointerdown=e=>{
@@ -740,10 +861,26 @@
     for(const type of ['click','pointerdown','pointerup','mousedown','mouseup']){
       panel.addEventListener(type,e=>e.stopPropagation());
     }
-    return {position,render,close,restore,get hidden(){return hidden},get blocked(){return !hidden&&root.hidden}};
+    return {position,render,close,restore,get hidden(){return hidden},get blocked(){return !hidden&&root.hidden},
+      get reserved(){return pin&&!root.hidden&&!hidden?root.getBoundingClientRect():null}};
   }
   globalThis.__zhehe=toggle;
   const dock=createDock();
+  // On-demand snapshot for extension tests. Count positions, not DOM fragments
+  // or unique amounts. Never record a page, currency or price in diagnostics.
+  function layoutStats(){
+    const reasons={};
+    let eligible=0,shown=0;
+    for(const t of hits){
+      if(t.q&&!hover)eligible++;
+      if(t.badge){shown++;continue}
+      const reason=!t.q?'noRate':hover?'hover':t.column?'column':t.reason||'space';
+      reasons[reason]=(reasons[reason]||0)+1;
+    }
+    const deferred=reasons.limit||0;
+    return {recognized:hits.length,quoted:hits.length-(reasons.noRate||0),eligible,scheduled:eligible-deferred,deferred,
+      shown,coverage:eligible?shown/eligible:null,reasons,scan:lastScan};
+  }
   const ready=chrome.storage.local.get(['book','settings']).then(s=>{book=s.book||{};settings=s.settings||{};toggle(true)});
   chrome.runtime.onMessage.addListener((m,sender,send)=>{
     if(sender.id!==chrome.runtime.id||!['toggle','set','list','state','restore'].includes(m.type))return;
@@ -751,8 +888,10 @@
       if(m.type==='toggle')toggle(!active);
       if(m.type==='set')toggle(!!m.on);
       if(m.type==='restore')dock.restore();
-      if(m.type!=='list'&&active&&dirty&&!document.hidden){cancelAnimationFrame(frame);paint()}
-      send({active,supportsTarget:true,hiddenBall:dock.hidden,blockedBall:dock.blocked,hits:hits.map(({code,amount,decimal})=>({
+      const diagnostics=m.type==='state'&&m.layout===true;
+      if(m.type!=='list'&&active&&(dirty||changedBlocks.size||diagnostics&&frame)&&!document.hidden){cancelAnimationFrame(frame);paint()}
+      if(diagnostics){send({layout:layoutStats(),count:hits.length});return}
+      send({active,version,supportsTarget:true,hiddenBall:dock.hidden,blockedBall:dock.blocked,hits:hits.map(({code,amount,decimal})=>({
         code,amount:decimal.replace(/\D/g,'').length>15||String(amount).includes('e')?decimal:amount
       }))});
     });
