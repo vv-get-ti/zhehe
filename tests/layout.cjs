@@ -158,7 +158,83 @@ async function check(width,deviceScaleFactor){
     const tight=await read();
     assert.equal(tight.count,1);
     assert.equal(tight.layout.shown,0,'do not escape a tight paragraph');
+    if(width===960)await checkMarkets(page,sw,id);
   }finally{await ctx.close()}
+}
+async function checkMarkets(page,sw,id){
+  await sw.evaluate(async()=>{
+    const rates={CLP:.0065,MXN:.33,USD:6.6677,PLN:1.59,RON:1.32,SEK:.63,CAD:4.9};
+    const book=Object.fromEntries(Object.entries(rates).map(([code,rate])=>[code,{rate,time:Date.now(),source:'Test'}]));
+    await chrome.storage.local.set({book,settings:{dollar:'CAD'}});
+  });
+  await page.evaluate(()=>{
+    document.body.innerHTML=`<style>
+      body{margin:0;font:16px/1.6 system-ui}
+      header{position:sticky;top:0;z-index:2;height:54px;background:white}
+      table{width:900px;table-layout:fixed}td{height:102px;text-align:center}
+      td b,td small{display:block}article{display:grid;grid-template-columns:200px 300px;height:48px}
+    </style><header>Prices</header><main><table>
+      <tr><td>CL · CLP</td><td><b>$ 86,365</b><small>$ 102,990</small></td><td>US$ 84.36815996</td></tr>
+      <tr><td><span>MX</span> · <span>MXN</span></td><td><b>$ 1,700.00</b><small>$ 1,972.00</small></td><td>US$ 84.90952042</td></tr>
+      <tr><td>PL · PLN</td><td><b id="pl">zł 356.91</b><small>439,00 zł</small></td><td><b id="us">US$ 85.02381625</b><small>US$ 104.57946074</small></td></tr>
+      <tr><td>RO · RON</td><td><b>lei 429.75</b><small>lei 520.00</small></td><td>US$ 85.12002865</td></tr>
+      <tr><td><span style="display:none">CL · CLP</span></td><td>$ 20</td><td>$15 USD</td></tr>
+      <tr><td>CL · CLP / MX · MXN</td><td>$30</td><td>kr 50</td></tr>
+      </table><button id="float" style="position:fixed;right:69px;top:231px;width:60px;height:40px">↑</button>
+      <article><div>SE · SEK</div><div><b>kr</b> 896</div></article>
+      <article><div id="country">CL · CLP</div><div style="display:flex"><span>$</span><span>300</span></div></article>
+      <div style="height:560px"></div><div id="later">US$ 321</div><div style="height:800px"></div></main>`;
+  });
+  const read=()=>sw.evaluate(id=>chrome.tabs.sendMessage(id,{type:'state'}),id);
+  const initial=(await read()).hits;
+  assert.deepEqual(initial.map(h=>h.code),['CLP','CLP','USD','MXN','MXN','USD','PLN','PLN','USD','USD','RON','RON','USD','CAD','USD','CAD','SEK','CLP']);
+  assert.deepEqual(initial.slice(0,13).map(h=>h.amount),[86365,102990,84.36815996,1700,1972,84.90952042,356.91,439,85.02381625,104.57946074,429.75,520,85.12002865]);
+  await page.locator('#country').evaluate(el=>el.firstChild.data='MX · MXN');
+  assert.equal((await read()).hits.at(-1).code,'MXN','refresh siblings when the country changes');
+  for(const nested of [false,true]){
+    if(nested)await page.locator('main').evaluate(el=>el.style='height:810px;overflow:auto');
+    await read();
+    const result=await sw.evaluate(async ([id,nested])=>(await chrome.scripting.executeScript({target:{tabId:id},args:[nested],func:async nested=>{
+      const root=Array.from(document.documentElement.children).map(e=>chrome.dom.openOrClosedShadowRoot(e)).find(r=>r?.querySelector('#marks'));
+      const source=document.querySelector('#pl'),scroll=nested?document.querySelector('main'):document.scrollingElement;
+      const tags=()=>Array.from(root.querySelectorAll('.tag:not([hidden])'));
+      const frame=()=>new Promise(requestAnimationFrame);
+      const offset=()=>{
+        const tag=tags().find(e=>e.textContent==='≈ ¥567.49');
+        if(!tag)return null;
+        const b=tag.getBoundingClientRect(),r=source.getBoundingClientRect();
+        const us=tags().find(e=>e.textContent==='≈ ¥566.91')?.getBoundingClientRect();
+        const price=document.querySelector('#us').getBoundingClientRect();
+        if(!us||us.right>price.left+price.width/2)return null;
+        return [b.x-r.x,b.y-r.y,us.x-price.x,us.y-price.y];
+      };
+      await frame();
+      const labels=tags().map(e=>e.textContent),samples=[offset()];
+      for(const y of [15,36,79,105,70,43,0]){
+        scroll.scrollTop=y;
+        if(nested)await frame();
+        samples.push(offset());
+        if(!nested)await frame();
+      }
+      const start=performance.now();
+      do{
+        scroll.scrollTop=900+Math.round((performance.now()-start)/3);
+        await frame();
+      }while(performance.now()-start<230);
+      const entered=tags().some(e=>e.textContent==='≈ ¥2,140.33');
+      const orphan=tags().some(e=>e.textContent==='≈ ¥567.49');
+      scroll.scrollTop=0;
+      await frame();
+      return {samples,labels,entered,orphan};
+    }}))[0].result,[id,nested]);
+    for(const value of ['561.37','561.00','567.49','698.01','567.27','686.40','562.54']){
+      assert.ok(result.labels.includes('≈ ¥'+value),JSON.stringify(result));
+    }
+    for(const sample of result.samples)assert.ok(sample&&sample.every((v,i)=>Math.abs(v-result.samples[0][i])<.5),JSON.stringify(result));
+    assert.ok(result.entered&&!result.orphan,JSON.stringify(result));
+    await page.waitForFunction(()=>scrollY===0&&document.querySelector('main').scrollTop===0);
+  }
+  console.log('PASS local currency rows, explicit US$, dynamic changes and continuous page/pane scrolling');
 }
 (async()=>{
   await check(960,1);

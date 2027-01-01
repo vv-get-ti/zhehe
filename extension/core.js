@@ -2,20 +2,37 @@
   const codes = 'USDT USDC USD EUR GBP HKD JPY MXN CLP EGP PHP SEK CAD AUD SGD NZD TWD TRY INR KRW BRL IDR THB VND MYR ZAR AED ARS COP PLN NOK DKK CHF ILS SAR PKR BDT PEN CZK HUF RON KZT UAH RUB NGN MAD QAR TZS CNY'.split(' ');
   const symbols = {'US$':'USD','HK$':'HKD','NT$':'TWD','CA$':'CAD','A$':'AUD','NZ$':'NZD','S$':'SGD','R$':'BRL','MX$':'MXN','CN¥':'CNY','€':'EUR','£':'GBP','₹':'INR','₱':'PHP','₩':'KRW','₺':'TRY','₫':'VND','₽':'RUB','฿':'THB','美元':'USD','美金':'USD','欧元':'EUR','英镑':'GBP','日元':'JPY','日圆':'JPY','港币':'HKD','港元':'HKD','韩元':'KRW','新台币':'TWD','加元':'CAD','澳元':'AUD','新加坡元':'SGD','泰铢':'THB','卢比':'INR','人民币':'CNY','RMB':'CNY','U':'USDT'};
   Object.assign(symbols,{'E£':'EGP','RP':'IDR','CL$':'CLP','JP¥':'JPY','JP￥':'JPY','埃及镑':'EGP','瑞典克朗':'SEK','墨西哥比索':'MXN','泰达币':'USDT'});
+  const regionalSymbols={'ZŁ':'PLN',LEI:'RON','KČ':'CZK','₴':'UAH','₦':'NGN','₸':'KZT','₪':'ILS',TSH:'TZS'};
+  Object.assign(symbols,regionalSymbols);
   const num = String.raw`(?:\d{1,3}(?:,\d{3})+(?:\.\d{1,18})?|\d{1,3}(?:[\u00a0\u202f\u2009 ]\d{3})+(?:\.\d{1,18}|,\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{1,18}|\d+,\d{1,2}|\d+(?:\.\d{1,18})?|\.\d{1,18})`;
-  const unit = [...codes,...Object.keys(symbols).filter(x=>x!=='U'),'$', '＄'].sort((a,b)=>b.length-a.length).map(x=>x.replaceAll('$','\\$')).join('|');
+  // Short or shared signs (including feet, rupees and yen) only participate
+  // in matching when a local currency is known. Otherwise "12 ft" is a length.
+  const localSigns={SEK:['kr'],NOK:['kr'],DKK:['kr'],JPY:['¥','￥'],CNY:['¥','￥'],
+    ZAR:['R'],HUF:['Ft'],MYR:['RM'],PEN:['S/.','S/'],SAR:['ر.س'],AED:['د.إ'],PKR:['₨'],QAR:['﷼']};
+  const escapeSign=s=>s.replace(/[.$]/g,'\\$&');
+  const units=[...codes,...Object.keys(symbols).filter(x=>x!=='U'),'$', '＄'];
   // Keep an explicit code and its compatible symbol in one price range.
   // Bare yen signs remain ambiguous. A site's dollar preference applies only to bare $.
   const dollarCodes=['USD','CAD','AUD','HKD','TWD','MXN','SGD','NZD','CLP','BRL','ARS','COP'];
   const dollars=['USDT','USDC',...dollarCodes].join('|');
   const qualified=[
-    ...Object.entries(symbols).filter(([s])=>/\p{Sc}/u.test(s)).map(([s,c])=>c+'\\s*'+s.replaceAll('$','\\$')),
+    ...Object.entries(symbols).filter(([s])=>/\p{Sc}/u.test(s)||Object.hasOwn(regionalSymbols,s)).map(([s,c])=>c+'\\s*'+escapeSign(s)),
+    '(?:SEK|NOK|DKK)\\s*kr',
     '(?:JPY|CNY|RMB|人民币|日元|日圆)\\s*[¥￥]','(?:'+dollars+')\\s*[$＄]'
   ].join('|');
   const sign='([+−-][^\\S\\r\\n]*|)';
-  const prefix = new RegExp('(?<![a-z0-9_])'+sign+'('+qualified+'|'+unit+')\\s*'+sign+'('+num+')(?![\\da-z_]|[.,]\\d|\\s*[%％‰])','gi');
   const dollarSuffix=new RegExp('^\\s*('+dollars+')\\b','i');
-  const suffix = new RegExp('(?<![a-z0-9_.,])'+sign+'('+num+')\\s*('+unit+'|U)(?![a-z0-9_])','gi');
+  const explicitSuffix=new RegExp('^\\s*('+codes.join('|')+')\\b(?!\\s*[+−-]?\\s*\\.?\\d)');
+  const patterns=new Map();
+  function pricePatterns(signs){
+    if(!patterns.has(signs)){
+      const unit=units.concat(signs||[]).sort((a,b)=>b.length-a.length).map(escapeSign).join('|');
+      const prefix=new RegExp('(?<![a-z0-9_])'+sign+'('+qualified+'|'+unit+')\\s*'+sign+'('+num+')(?![\\da-z_]|[.,]\\d|\\s*[%％‰])','gi');
+      const suffix=new RegExp('(?<![a-z0-9_.,])'+sign+'('+num+')\\s*('+unit+'|U)(?![a-z0-9_])','gi');
+      patterns.set(signs,{prefix,suffix});
+    }
+    return patterns.get(signs);
+  }
   // Only fold one-to-one characters so source offsets still address the DOM.
   const fold=s=>s.replace(/[０-９＋－，．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0));
   const numeric=new RegExp('^(?:'+num+'|\\d+\\.)$');
@@ -36,7 +53,10 @@
     return s.replaceAll(',','');
   }
   const targetFor=settings=>codes.includes(settings?.target)?settings.target:'CNY';
-  function scan(text, dollar='USD', target='CNY') {
+  function scan(text, dollar='USD', target='CNY', local) {
+    const signs=Object.hasOwn(localSigns,local)?localSigns[local]:undefined;
+    const localSign=unit=>signs?.some(s=>s.toUpperCase()===unit.toUpperCase());
+    const {prefix,suffix}=pricePatterns(signs);
     const out=[];
     function insert(m,unit,raw,sign,offset=0) {
       // A spaced ASCII dash after another amount separates range endpoints.
@@ -50,7 +70,10 @@
       if (/^U$/i.test(unit) && (unit!=='U'||text[end]==='盘')) return;
       if (/^(TRY|MAD|PEN|COP|ALL)$/i.test(unit)&&unit!==unit.toUpperCase()) return;
       if(/^rp$/i.test(unit)&&unit!=='Rp')return;
-      const code=/^[$＄]$/.test(unit)?dollar:symbols[unit.toUpperCase()]||unit.toUpperCase();
+      if(/^tsh$/i.test(unit)&&local!=='TZS'&&unit!=='TSh')return;
+      if(/^lei$/i.test(unit)&&(local?local!=='RON':unit!=='lei'))return;
+      const code=/^[$＄]$/.test(unit)?(dollarCodes.includes(local)?local:dollar):
+        localSign(unit)?local:symbols[unit.toUpperCase()]||unit.toUpperCase();
       const decimal=normalizeAmount(sign+raw);
       if(decimal===null)return;
       const amount=Number(decimal);
@@ -69,13 +92,19 @@
       // "20 USD 19.80 USDT" contains a spurious middle prefix "USD 19.80".
       if(trailing.some((s,i)=>s.index>=previousEnd&&s.index<m.index&&s.index+s[0].length===m.index+m[1].length+m[2].length
         &&trailing[i+1]?.index===m.index+m[0].length-m[4].length-m[3].length))continue;
-      const explicit=/^[$＄]$/.test(m[2]) && dollarSuffix.exec(text.slice(m.index+m[0].length));
+      const tail=normalized.slice(m.index+m[0].length);
+      // A new local alias must not steal an existing ISO suffix ("kr 30 USD").
+      // A code followed by another number can start the next price instead.
+      if((localSign(m[2])||Object.hasOwn(regionalSymbols,m[2].toUpperCase()))&&explicitSuffix.test(tail))continue;
+      const explicit=/^[$＄]$/.test(m[2]) && dollarSuffix.exec(tail);
       if(explicit) m[0]+=explicit[0];
-      const pair=/^(USD[TC]|[a-z]{3}|人民币|日元|日圆)\s*([a-z]{0,2}\p{Sc})$/iu.exec(m[2]);
+      const pair=/^(USD[TC]|[a-z]{3}|人民币|日元|日圆)\s*([a-z]{0,2}\p{Sc}|zł|lei|Kč|kr)$/iu.exec(m[2]);
       // In "20 USD $10" the code already belongs to the preceding amount.
       if(pair&&trailing.some(s=>s.index>=previousEnd&&s.index<m.index&&s.index+s[0].length===m.index+pair[1].length&&
           !/\b(?:pro|plus|max|ultra|plan|model)\s+$/i.test(text.slice(0,s.index)))){
-        insert(m,pair[2],m[4],m[3],m[2].length-pair[2].length);
+        const suffix=/^[$＄]$/.test(pair[2])&&explicitSuffix.exec(tail);
+        if(suffix)m[0]+=suffix[0];
+        insert(m,suffix?.[1]||pair[2],m[4],m[3],m[2].length-pair[2].length);
       }else insert(m,explicit?.[1]||pair?.[1]||m[2],m[4],m[1]+m[3]);
     }
     for(const m of trailing){
@@ -170,5 +199,5 @@
   const names=new Intl.DisplayNames('zh-CN',{type:'currency'});
   const currencyName=c=>({USDT:'泰达币',USDC:'美元稳定币'}[c]||names.of(c));
   const unitRate=(code,q)=>'1 '+code+' ≈ '+mark(q.to||'CNY')+Number(q.rate.toPrecision(8));
-  globalThis.CnyCore={release:'1.4.6',codes,dollarCodes,symbols,mark,scan,quote,total,yuan,currencyName,unitRate,validAmount,normalizeAmount,rateLimit,manualRate,usable,convert,targetFor,pairQuote,exchange};
+  globalThis.CnyCore={release:'1.4.7',codes,dollarCodes,symbols,mark,scan,quote,total,yuan,currencyName,unitRate,validAmount,normalizeAmount,rateLimit,manualRate,usable,convert,targetFor,pairQuote,exchange};
 })();

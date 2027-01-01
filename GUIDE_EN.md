@@ -7,7 +7,7 @@
 
 ## View converted prices
 
-This guide covers Zhehe 1.4.6. The interface is in Simplified Chinese.
+This guide covers Zhehe 1.4.7. The interface is in Simplified Chinese.
 
 The calculator accepts decimal commas and grouped prices such as `1 234,56`, `1.234,56` and `1,234.56`. A comma in `1,234` groups thousands. In dense views, Zhehe attempts direct placement for up to 512 quoted amounts. Additional prices remain available on hover and in the price picker.
 
@@ -67,8 +67,8 @@ Custom rates apply in the calculator and on all sites. To switch a currency back
 
 ## Missing or unexpected conversions
 
-- **The price only has a `$` sign.** Zhehe assumes USD by default. If the symbol means CAD, AUD or another currency, change **$ 默认按** in Settings. This preference applies across sites.
-- **A bare `¥` or `￥` sign.** This can mean yuan or yen. Zhehe recognizes explicit prices like `CNY ¥120` and `JPY ¥15,273` and skips ambiguous signs.
+- **Several currencies in one table.** In a row labeled `CL · CLP`, Zhehe reads `$ 86,365` as Chilean pesos and `US$ 84.37` as US dollars. For a bare `$` without a clear currency, it uses **$ 默认按** in Settings, initially USD.
+- **A bare `¥`, `￥` or `kr` sign.** Zhehe recognizes explicit prices like `JPY ¥15,273` and checks for row labels like `JP · JPY` or `SE · SEK`. It skips these shared symbols when the currency is unclear.
 - **The price is in an image.** Zhehe reads text. Prices in form fields, code, editable areas, embedded pages and some page components may also be unavailable. Enter the amount manually in the calculator.
 - **The page shows several amounts.** Zhehe converts prices, balances, service fees and amounts due separately. It does not add them together or include fees automatically.
 - **No rate is available.** Click **重试** (retry) in the popup to request a new quote. You can also set a manual rate for the pair.

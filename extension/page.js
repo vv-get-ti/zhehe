@@ -2,10 +2,12 @@
   if(globalThis.__zhehe){globalThis.__zhehe(true);return}
   const {scan,quote,pairQuote,exchange,targetFor,currencyName,unitRate}=CnyCore;
   const host=document.createElement('div');
-  host.style.cssText='all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483646!important;contain:strict!important';
+  // Document-space marks scroll in the same compositor frame as the text.
+  host.style.cssText='all:initial!important;position:absolute!important;inset:0!important;pointer-events:none!important;z-index:2147483646!important;overflow-anchor:none!important';
   const shadow=host.attachShadow({mode:'closed'});
   shadow.innerHTML=`<style>
   *{box-sizing:border-box;pointer-events:none}
+  #ui{position:fixed;inset:0;contain:strict}
   .tag,.tip,.bar{position:absolute;white-space:nowrap}
   .bar{height:0;border-bottom:1px dotted currentColor;opacity:.68}
   .tip{max-width:calc(100vw - 12px);white-space:pre-line;overflow-wrap:anywhere;border:1px solid #17243a1f;box-shadow:0 3px 12px #1520361a;border-radius:8px;padding:6px 10px;background:white;color:#444d5b;font:12px/17px system-ui,sans-serif}
@@ -13,7 +15,7 @@
   .tip.dark{background:#272a30;color:#d9dee8;border-color:#ffffff26}
   .tip.dark::first-line{color:white}
   @media print{.tag,.bar,.tip{display:none}}
-  </style><div id="marks"></div><div class="tip" role="tooltip" hidden></div>`;
+  </style><div id="marks"></div><div id="ui"><div class="tip" role="tooltip" hidden></div></div>`;
   const marks=shadow.querySelector('#marks'),tip=shadow.querySelector('.tip');
   let book={},settings={},active=false,hover=false,lines=[],hits=[],dirty=true,frame=0,timer,refreshTimer,shown;
   const version=CnyCore.release;
@@ -22,7 +24,7 @@
     'tabindex','onclick','aria-selected','aria-pressed','aria-checked','open','class','style','data-theme'])];
   // Flex turns a small inline currency suffix into a block, even when it
   // shares the number's baseline. Only join a complete, two-part price.
-  function flexPrice(a,b){
+  function flexPrice(a,b,local){
     if(a.parts.length!==1||b.parts.length!==1||a.text.length+b.text.length>80)return;
     const left=a.text.trim(),right=b.text.trim();
     const splitYen=/^[¥￥]/.test(right)&&/^(?:[a-z]{2,6}\s*→\s*)?(JPY|CNY|RMB|人民币|日元|日圆)$/i.exec(left);
@@ -38,7 +40,7 @@
     const style=getComputedStyle(row);
     if(!['flex','inline-flex'].includes(style.display)||style.flexDirection!=='row')return;
     const text=(splitYen?splitYen[1]:left)+' '+right;
-    const [price]=scan(text,settings.dollar||'USD',targetFor(settings));
+    const [price]=scan(text,settings.dollar||'USD',targetFor(settings),local);
     if(!price||price.raw!==text)return;
     const range=new Range();
     range.setStart(x,a.text.length-a.text.trimStart().length);
@@ -65,6 +67,44 @@
     edge.setStart(right,0);edge.setEnd(right,1);
     const b=edge.getBoundingClientRect();
     return a.width>0&&b.width>0&&a.top<b.bottom&&a.bottom>b.top&&Math.abs(a.right-b.left)<=2;
+  }
+  // Only a visible country · currency label in this row can resolve an
+  // ambiguous sign. Do not infer currency from a site, language or amount.
+  const region=/\b([A-Z]{2})\s*[·•|/]\s*([A-Z]{3})\b/g;
+  const rowBoundary='tr,[role=row],li,[role=listitem],article,section';
+  let hasRegions=false;
+  function regionalPrices(groups){
+    const rows=new Map();
+    for(const g of groups){
+      for(const match of g.text.matchAll(region)){
+        const [,country,code]=match;
+        if(!code.startsWith(country)&&!['USD','EUR','CHF','GBP'].includes(code))continue;
+        const parts=g.parts.filter(t=>t.at<match.index+match[0].length&&t.at+t.node.length>match.index);
+        if(parts.some(({node})=>!node.parentElement.getClientRects().length||
+          node.parentElement.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})===false))continue;
+        const label=parts[0].node.parentElement;
+        hasRegions=true;
+        // Plain div grids often have no row role. Stop at the smallest
+        // container with prices, never at a whole list or table.
+        let row=label.closest('tr,[role=row],li,[role=listitem]');
+        if(!row){
+          for(let p=label,i=0;p&&i<7;p=p.parentElement,i++){
+            if(p.matches('body,main,table,ul,ol,[role=table],[role=list]'))break;
+            if(p.childElementCount>20||p.textContent.length>800)break;
+            if(/\d/.test(p.textContent)&&scan(p.textContent.replace(region,' '),settings.dollar,'',code).length){row=p;break}
+            if(p.matches(rowBoundary))break;
+          }
+        }
+        if(row)rows.set(row,rows.has(row)&&rows.get(row)!==code?null:code);
+      }
+    }
+    return g=>{
+      if(!rows.size)return;
+      for(let p=g.parts[0].node.parentElement;p;p=p.parentElement){
+        if(rows.has(p))return rows.get(p);
+        if(p.matches(rowBoundary))return;
+      }
+    };
   }
   // Keep page-owned nodes, selection offsets and event handlers intact.
   function collect(root=document.body){
@@ -103,13 +143,14 @@
       last.parts.push({node:n,at:last.text.length});
       last.text+=s;
     }
+    const local=regionalPrices(groups);
     for(let i=1;i<groups.length;i++){
-      const price=flexPrice(groups[i-1],groups[i]);
+      const price=flexPrice(groups[i-1],groups[i],local(groups[i]));
       if(price)groups[i].prices.push(price);
     }
     for(const g of groups){
       if(!/[0-9０-９]/.test(g.text)||g.text.length>12000)continue;
-      const prices=scan(g.text,settings.dollar||'USD',targetFor(settings));
+      const prices=scan(g.text,settings.dollar||'USD',targetFor(settings),local(g));
       for(const a of prices){
         const first=g.parts.find(t=>t.at+t.node.length>a.start),end=g.parts.find(t=>t.at+t.node.length>=a.end);
         if(!first||!end)continue;
@@ -126,12 +167,17 @@
     return element===host?document.elementsFromPoint(x,y).find(e=>e!==host):element;
   }
   function visible(r){return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth}
+  // All layout reads in a paint precede the swap of the annotation layer.
+  // Reuse clipping ancestors across prices, columns and attempted positions.
+  let clipBoxes;
   function clipped(el,rects){
     for(let p=el;p&&p!==document.body;p=p.parentElement){
-      const style=getComputedStyle(p);
-      if(style.overflowX==='visible'&&style.overflowY==='visible')continue;
-      const b=p.getBoundingClientRect();
-      if(rects.some(r=>r.left<b.left-2||r.right>b.right+2||r.top<b.top-3||r.bottom>b.bottom+3))return true;
+      if(!clipBoxes.has(p)){
+        const style=getComputedStyle(p);
+        clipBoxes.set(p,style.overflowX==='visible'&&style.overflowY==='visible'?null:p.getBoundingClientRect());
+      }
+      const b=clipBoxes.get(p);
+      if(b&&rects.some(r=>r.left<b.left-2||r.right>b.right+2||r.top<b.top-3||r.bottom>b.bottom+3))return true;
     }
     return false;
   }
@@ -375,7 +421,12 @@
         const xs=compact?[(r.left+r.right-w)/2,r.left,r.right-w]:[r.left,(r.left+r.right-w)/2,r.right-w];
         for(const gap of compact?[2,1]:[2])for(const x of xs)below.push([x,Math.ceil(original.bottom+gap-inset)]);
       }
-      const choices=stack?[...below,right,after,left]:[right,after,...below,left];
+      // In cells with several lines, keep both prices on their own baseline.
+      // Prefer the inside edge so a floating toolbar near the window edge
+      // doesn't keep flipping labels as the row passes it.
+      const multiline=cellCounts.get(area)>1&&!paired;
+      const inline=box.left+box.right>document.documentElement.clientWidth?[left,right,after]:[right,after,left];
+      const choices=multiline?[...inline,...below]:stack?[...below,right,after,left]:[right,after,...below,left];
       for(let [x,y] of choices){
         if((paired&&y===mid)||(inlineOnly&&y!==mid))continue;
         const b={left:x,top:y,width:w,height:h,right:x+w,bottom:y+h};
@@ -407,9 +458,11 @@
   // Text-only changes in independent blocks cannot change an adjacent
   // inline run. Rescan the whole document for other kinds of mutation.
   const changedBlocks=new Set(),layoutLimit=512;
-  let lastScan='full';
+  let lastScan='full',cellCounts=new WeakMap();
   function rescan(){
-    if(dirty){
+    if(!dirty&&!changedBlocks.size)return;
+    if(dirty||hasRegions&&changedBlocks.size){
+      hasRegions=false;
       lines=collect().filter(g=>g.prices.length);
       lastScan='full';
     }else if(changedBlocks.size){
@@ -420,16 +473,58 @@
       lines.sort((a,b)=>a.key===b.key?0:a.key.compareDocumentPosition(b.key)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
       lastScan='partial';
     }
+    // Count the entire cell, including lines just outside the viewport.
+    cellCounts=new WeakMap();
+    for(const group of lines)for(const price of group.prices){
+      const area=price.owner.closest(cell);
+      if(area)cellCounts.set(area,(cellCounts.get(area)||0)+1);
+    }
     dirty=false;changedBlocks.clear();
+  }
+  // Share one browser-driven transform across all prices in a scroll pane.
+  // Do not insert nodes into a site's list or change its positioning rules.
+  function scrollSpace(owner,cache){
+    if(!owner||owner===document.documentElement||owner===document.scrollingElement)return 'page';
+    if(cache.has(owner))return cache.get(owner);
+    const s=getComputedStyle(owner);
+    let space=scrollSpace(owner.parentElement,cache);
+    if(s.position==='sticky')space='follow';
+    if(s.position==='fixed')space='fixed';
+    const x=!['visible','clip'].includes(s.overflowX)&&owner.scrollWidth>owner.clientWidth;
+    const y=!['visible','clip'].includes(s.overflowY)&&owner.scrollHeight>owner.clientHeight;
+    if(x||y){
+      space=!x&&typeof ScrollTimeline==='function'&&['page','fixed'].includes(space)&&
+        s.writingMode==='horizontal-tb'&&s.flexDirection!=='column-reverse'&&
+        Math.abs(owner.getBoundingClientRect().height-owner.offsetHeight)<1?owner:'follow';
+    }
+    cache.set(owner,space);
+    return space;
+  }
+  function pane(source,flow,origin){
+    const clip=document.createElement('div'),track=document.createElement('div');
+    const rect=source.getBoundingClientRect(),fixed=getComputedStyle(source).position==='fixed'||
+      scrollSpace(source.parentElement,flow)==='fixed';
+    const left=rect.left+source.clientLeft,top=rect.top+source.clientTop;
+    Object.assign(clip.style,{position:fixed?'fixed':'absolute',overflow:'clip',
+      left:left-(fixed?0:origin.left)+'px',top:top-(fixed?0:origin.top)+'px',
+      width:source.clientWidth+'px',height:source.clientHeight+'px'});
+    const start=source.scrollTop,end=start-(source.scrollHeight-source.clientHeight);
+    track.animate({transform:['translateY('+start+'px)','translateY('+end+'px)']},
+      {timeline:new ScrollTimeline({source,axis:'y'}),fill:'both'});
+    clip.append(track);
+    return {clip,track,left,top};
   }
   function paint(){
     frame=0;if(!active||!document.body||document.hidden)return;
     // A state request or resize can consume the same pending mutation first.
     clearTimeout(timer);timer=0;
     rescan();
+    clipBoxes=new WeakMap();
     const quotes=new Map(),target=targetFor(settings);
     let scheduled=0;
-    const occupied=[],targets=[],nodes=new DocumentFragment();
+    const occupied=[],targets=[],nodes=new DocumentFragment(),flow=new Map();
+    const origin=host.getBoundingClientRect();
+    paintX=scrollX;paintY=scrollY;
     for(const g of lines){
       if(!g.key.isConnected)continue;
       if(!g.prices.length)continue;
@@ -462,6 +557,7 @@
         if(!price.owner.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})&&typeof price.owner.checkVisibility==='function')continue;
         if(!quotes.has(price.code))quotes.set(price.code,pairQuote(price.code,target,book,settings));
         const t={...price,rects,r,origin:price.range.getBoundingClientRect(),q:quotes.get(price.code),skin:appearance(price.owner)};
+        t.space=scrollSpace(t.owner,flow);
         if(!hover&&t.q&&scheduled++>=layoutLimit)t.reason='limit';
         t.area=frameFor(t);
         targets.push(t);
@@ -471,30 +567,36 @@
     if(!hover&&scheduled) {
       const reserved=dock.reserved;
       if(reserved)occupied.push(reserved);
-      const range=new Range(),walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
-      let n;
-      while(n=walker.nextNode()){
-        if(!n.data.trim()||!n.parentElement||n.parentElement.matches('script,style,noscript'))continue;
-        range.selectNodeContents(n);
-        const rects=range.getClientRects();
-        for(const rect of rects)if(visible(rect)){
-          if(rects.length===1&&n.length<120){
-            const s=getComputedStyle(n.parentElement);
-            canvas.font=s.fontWeight+' '+s.fontSize+' '+s.fontFamily;
-            const ink=inkBox(rect,canvas.measureText(n.data));
-            occupied.push({left:ink.left,right:ink.right,top:ink.top,bottom:ink.bottom,owner:n.parentElement});
-          }else occupied.push({left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,owner:n.parentElement});
+      // safeSlot only uses obstacles inside the placement area. If every
+      // price is confined to a cell, skip text in the rest of a long table.
+      const areas=targets.every(t=>t.area.matches(cell))?new Set(targets.map(t=>t.area)):[document.body];
+      const range=new Range();
+      for(const area of areas){
+        const walker=document.createTreeWalker(area,NodeFilter.SHOW_TEXT);
+        let n;
+        while(n=walker.nextNode()){
+          if(!n.data.trim()||!n.parentElement||n.parentElement.matches('script,style,noscript'))continue;
+          range.selectNodeContents(n);
+          const rects=range.getClientRects();
+          for(const rect of rects)if(visible(rect)){
+            if(rects.length===1&&n.length<120){
+              const s=getComputedStyle(n.parentElement);
+              canvas.font=s.fontWeight+' '+s.fontSize+' '+s.fontFamily;
+              const ink=inkBox(rect,canvas.measureText(n.data));
+              occupied.push({left:ink.left,right:ink.right,top:ink.top,bottom:ink.bottom,owner:n.parentElement});
+            }else occupied.push({left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,owner:n.parentElement});
+          }
         }
-      }
-      for(const e of document.querySelectorAll('input,select,textarea,img,svg,canvas,video,iframe,[role=checkbox],[role=switch]')){
-        const rect=e.getBoundingClientRect();
-        if(visible(rect))occupied.push({left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,owner:e});
+        for(const e of area.querySelectorAll('input,select,textarea,img,svg,canvas,video,iframe,[role=checkbox],[role=switch]')){
+          const rect=e.getBoundingClientRect();
+          if(visible(rect))occupied.push({left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,owner:e});
+        }
       }
     }
     function mark(cls,r,label,style){
       const el=document.createElement('span');el.className=cls;el.textContent=label;
       Object.assign(el.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',...style});
-      nodes.append(el);r.mark=el;
+      r.mark=el;
     }
     const planned=targets.filter(t=>!hover&&t.q&&t.reason!=='limit');
     if(planned.length>1)placeColumns(planned,occupied,mark);
@@ -511,7 +613,26 @@
         mark('bar',bar,'',{color:t.skin.color});b.mark=bar.mark;
       }
     }
+    const panes=new Map();
+    for(const t of targets){
+      let layer=origin;
+      if(t.space instanceof Element){
+        if(!panes.has(t.space)){
+          const group=pane(t.space,flow,origin);
+          panes.set(t.space,group);
+          nodes.append(group.clip);
+        }
+        layer=panes.get(t.space);
+      }
+      for(const b of t.badge?[t.badge]:t.rects){
+        (layer.track||nodes).append(b.mark);
+        if(t.space==='follow'||t.space==='fixed'){b.mark.style.position='fixed';continue}
+        b.mark.style.left=b.left-layer.left+'px';
+        b.mark.style.top=(t.badge?b.top:b.bottom-1)-layer.top+'px';
+      }
+    }
     hits=targets;marks.replaceChildren(nodes);
+    lastPaint=performance.now();
     dock.position();
     hideTip();if(mouse)pointer(mouse);
   }
@@ -560,39 +681,52 @@
   function refresh(){if(!chrome.runtime?.id){toggle(false);watch.disconnect();host.remove();return}if(active&&!document.hidden)chrome.runtime.sendMessage({type:'rates'}).then(schedule,()=>{})}
   const watch=new MutationObserver(records=>{
     if(active&&!dirty)for(const m of records){
+      // Moving a text-free scrollbar thumb changes geometry, never the
+      // source ranges. Still run layout so overlays and controls can occlude.
+      if(m.attributeName==='style'&&!m.target.hasChildNodes())continue;
       const textOnly=m.type==='characterData'||m.type==='childList'&&
         [...m.addedNodes,...m.removedNodes].every(n=>n.nodeType===3);
       const el=m.type==='characterData'?m.target.parentElement:m.target;
       const root=textOnly&&el?.closest?.('td,th,div,p,li,article,section');
-      if(!root||!root.isConnected||changedBlocks.size>=24){dirty=true;break}
+      if(!root||!root.isConnected||changedBlocks.size>=24||/[A-Z]{2}\s*[·•|/]\s*[A-Z]{3}/.test(el.textContent)){dirty=true;break}
       changedBlocks.add(root);
     }
     if(!host.isConnected)document.documentElement.append(host);
-    if(!timer)timer=setTimeout(()=>{timer=0;if(active)schedule();else dock.position()},130);
+    if(!timer&&(!scrollTimer||dirty||changedBlocks.size))timer=setTimeout(()=>{timer=0;if(active)schedule();else dock.position()},130);
   });
-  let scrollTimer,followFrame;
+  let scrollTimer,followFrame,lastPaint=0,paintX=0,paintY=0;
   function follow(){
     followFrame=0;
     if(!active)return;
-    // Follow the range rather than window.scrollY. Nested scroll containers,
-    // sticky headers and fixed dialogs can move independently.
+    // Batch hit tests before writing styles. In document flow the browser
+    // already moved the marks, only check for occlusion by sticky controls.
+    const changes=[];
     for(const t of hits){
-      const now=t.range.getBoundingClientRect(),dx=now.left-t.origin.left,dy=now.top-t.origin.top;
+      const now=t.space==='page'?null:t.range.getBoundingClientRect();
+      const dx=now?now.left-t.origin.left:paintX-scrollX,dy=now?now.top-t.origin.top:paintY-scrollY;
       const x=t.r.left+t.r.width/2+dx,y=t.r.top+t.r.height/2+dy;
       const top=pageElement(x,y);
       const visible=top&&(top.contains(t.owner)||t.area.contains(top));
       for(const b of t.badge?[t.badge]:t.rects){
         const under=t.badge?pageElement(b.left+dx+b.width/2,b.top+dy+b.height/2):top;
-        b.mark.hidden=!visible||!under||!(b.scope||t.area).contains(under);
-        b.mark.style.transform='translate('+dx+'px,'+dy+'px)';
+        changes.push({mark:b.mark,hidden:!visible||!under||!(b.scope||t.area).contains(under),dx,dy,manual:t.space==='follow'});
       }
+    }
+    for(const {mark,hidden,dx,dy,manual} of changes){
+      if(mark.hidden!==hidden)mark.hidden=hidden;
+      if(manual)mark.style.transform='translate('+dx+'px,'+dy+'px)';
     }
   }
   function scroll(){
     if(!active)return;
     dock.close();
     mouse=null;hideTip();
-    if(!followFrame)followFrame=requestAnimationFrame(follow);
+    // Populate newly exposed rows even during a continuous wheel gesture.
+    if(!frame&&!followFrame)followFrame=requestAnimationFrame(()=>{
+      followFrame=0;
+      if(!frame&&performance.now()-lastPaint>=65)paint();
+      else follow();
+    });
     clearTimeout(scrollTimer);
     scrollTimer=setTimeout(()=>{scrollTimer=0;schedule()},65);
   }
@@ -678,7 +812,7 @@
       <div id="hint" hidden></div>
     </div>
     <div id="undo" role="status" hidden>已隐藏浮球<button>撤销</button></div>`;
-    shadow.append(panel);
+    shadow.querySelector('#ui').append(panel);
     const el=id=>panel.querySelector('#'+id);
     const root=el('dock'),ball=el('ball'),rail=el('rail'),hint=el('hint'),undo=el('undo');
     let hidden=false,delay,undoTimer,drag,moved=false;

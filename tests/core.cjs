@@ -2,6 +2,11 @@ const assert=require('node:assert/strict');
 require('../extension/core.js');
 const {scan,total,quote,yuan}=CnyCore;
 const fixtures=[
+  ['zł 356.91 / 439,00 zł','PLN:356.91 PLN:439'],
+  ['lei 429.75 / 520,00 lei','RON:429.75 RON:520'],
+  ['PLN zł 356.91 / RON lei 429.75','PLN:356.91 RON:429.75'],
+  ['−1 234,50 zł / 1 200 Kč','PLN:-1234.5 CZK:1200'],
+  ['lei 25% / LEI 123456789 / kr 20 / 10 ft / 12 złoty',''],
   ['1 92 USD',''],['USD +1','USD:1'],['USDT 0.001 ‰',''],
   ['10 USD - $20','USD:10 USD:20'],['USD 1 − 2 USDT','USD:1 USDT:-2'],
   ['− 0.09 USDT','USDT:-0.09'],['- $100','USD:-100'],['USD - 3.94','USD:-3.94'],
@@ -52,6 +57,33 @@ for(const [text,expected] of fixtures)assert.equal(scan(text).map(t=>t.code+':'+
 for(const [text] of fixtures) for(const hit of scan(text))assert.equal(text.slice(hit.start,hit.end),hit.raw);
 assert.equal(scan('Pro 100 920 USDT')[0].raw,'920 USDT');
 const s='86365.00 CLP · $84.94';
+for(const [local,raw,expected] of [
+  ['CLP','$ 86,365 / US$ 84.36815996','CLP:86365 USD:84.36815996'],
+  ['MXN','$ 1,700.00 / $20 USD / CA$5','MXN:1700 USD:20 CAD:5'],
+  ['SEK','kr 896 / 20 kr','SEK:896 SEK:20'],['NOK','kr 20','NOK:20'],
+  ['JPY','¥ 15,273','JPY:15273'],['MDL','lei 500',''],
+  ['ZAR','R 1,599.13','ZAR:1599.13'],['HUF','Ft 31,881.89','HUF:31881.89'],
+  ['TZS','TSh 258,389.83','TZS:258389.83'],['MYR','RM 388.89','MYR:388.89'],
+  ['PEN','S/. 334.75','PEN:334.75'],['SAR','ر.س 373.91','SAR:373.91'],
+  ['AED','د.إ 366.67','AED:366.67'],['PKR','₨ 27,999.00','PKR:27999'],
+  ['ILS','₪ 310.00','ILS:310'],['QAR','﷼ 365.00','QAR:365'],
+  [undefined,'R 10 / 12 ft / ₨ 30 / TSH 2.5 / ¥ 100 / kr 20 / RM 40',''],
+  ['PEN','S/x 123',''],['AED','دXإ 24',''],
+  ['CLP','20 USD $10 USD','USD:20 USD:10'],
+  ['CLP','20 USD $10 USD.','USD:20 USD:10'],
+  ['MXN','20 USD $10 CAD','USD:20 CAD:10'],
+  ['CLP','20 USD $10 USD 40','USD:20 CLP:10 USD:40'],
+  ['SEK','kr 30 USD','USD:30'],['JPY','¥120 USD','USD:120'],
+  ['ZAR','R 30 USD','USD:30'],['RON','lei 200 USD','USD:200'],
+  ['PLN','zł 10 USD 20','PLN:10 USD:20'],
+  ['EUR','$20 / € 10 / kr 50','CAD:20 EUR:10']
+])assert.equal(scan(raw,'CAD','CNY',local).map(t=>t.code+':'+t.amount).join(' '),expected,raw);
+assert.deepEqual(scan('$ 86,365 / US$ 84','USD','CLP','CLP').map(t=>t.raw),['US$ 84']);
+// Neither the user's $ default nor a row hint can override a written code.
+for(const local of CnyCore.dollarCodes)for(const code of ['USDT','USDC',...CnyCore.dollarCodes]){
+  const prices=scan('20 USD $10 '+code,'CAD','CNY',local);
+  assert.deepEqual(prices.map(h=>[h.code,h.raw]),[['USD','20 USD'],[code,'$10 '+code]]);
+}
 assert.deepEqual(scan('USD $100.00 / CLP CL$86,365 / $20','CAD').map(x=>[x.code,x.raw]),
   [['USD','USD $100.00'],['CLP','CLP CL$86,365'],['CAD','$20']]);
 assert.deepEqual(scan(s).map(t=>s.slice(t.start,t.end)),['86365.00 CLP','$84.94']);
